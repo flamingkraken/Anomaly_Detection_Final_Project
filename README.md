@@ -38,6 +38,11 @@ You should end up with `train_v2.csv`, `user_logs_v2.csv`, `transactions_v2.csv`
 If the Kaggle CLI fails, download those four files manually from the competition's *Data* tab, extract them, and put
 the CSVs in `data/raw/`.
 
+**Data-use terms.** The competition rules (Section 7) allow use for academic research and education, but the data
+must not be shared with anyone who hasn't accepted the rules. So: each partner downloads it with their own Kaggle
+account, the data never goes into git (see `.gitignore`), it is not attached to the submission, and the notebook shows
+only aggregated results and derived features, never raw records or user IDs (`msno`).
+
 To try the pipeline before the download finishes: `python scripts/make_sample_data.py`, then set
 `RAW_DIR = ROOT / "data" / "sample"` in the notebook's setup cell.
 
