@@ -1,0 +1,25 @@
+# Data is too large for GitHub (100 MB file limit) -- download it locally
+data/raw/*
+data/sample/
+data/processed/*
+*.csv
+*.7z
+*.zip
+*.parquet
+
+# Kaggle credentials -- never commit
+kaggle.json
+
+# Python / Jupyter
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+venv/
+.env
+
+# OS
+.DS_Store
+Thumbs.db
+!data/raw/.gitkeep
+!data/processed/.gitkeep
