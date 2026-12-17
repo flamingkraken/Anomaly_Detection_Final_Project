@@ -97,5 +97,19 @@ def timer():
     t["s"] = time.perf_counter() - start
 
 
+def downsample_positives(index, y, rate: float, seed: int = 42):
+    """Keep all negatives and a random subset of positives so positives make up `rate` of the result.
+
+    Used to make churn a genuinely rare class in the evaluation splits, as is common in anomaly-detection benchmarks.
+    """
+    index, y = np.asarray(index), np.asarray(y)
+    pos, neg = index[y == 1], index[y == 0]
+    n_pos = int(round(rate * len(neg) / (1 - rate)))
+    if n_pos >= len(pos):
+        return index
+    keep = np.random.default_rng(seed).choice(pos, n_pos, replace=False)
+    return np.sort(np.concatenate([neg, keep]))
+
+
 def results_table(rows: list[dict]) -> pd.DataFrame:
     return pd.DataFrame(rows).set_index("method").round(4)

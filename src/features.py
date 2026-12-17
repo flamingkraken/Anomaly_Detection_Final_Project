@@ -20,7 +20,7 @@ import pandas as pd
 
 SECONDS_PER_DAY = 86_400
 HEAVY_DAY_SECS = 20 * 3_600          # "near impossible" listening day
-VALID_AGE = (10, 90)                 # bd outside this range is treated as invalid
+VALID_AGE = (10, 90)                 # bd = 0 means "not provided"; other values outside this range are invalid
 REFERENCE_DATE = "2017-03-31"        # end of the v2 observation window
 
 FILES = {
@@ -70,9 +70,12 @@ def data_quality_report(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
         "txn: paid = 0": "SELECT COUNT(*) FROM txn WHERE actual_amount_paid = 0",
         "txn: expire < transaction": "SELECT COUNT(*) FROM txn WHERE membership_expire_date < transaction_date",
         "members: rows": "SELECT COUNT(*) FROM members",
-        f"members: bd outside {VALID_AGE}": f"SELECT COUNT(*) FROM members WHERE bd NOT BETWEEN {VALID_AGE[0]} AND {VALID_AGE[1]}",
+        "members: bd = 0 (age not provided)": "SELECT COUNT(*) FROM members WHERE bd = 0",
+        f"members: bd invalid (non-zero, outside {VALID_AGE})": f"SELECT COUNT(*) FROM members WHERE bd <> 0 AND bd NOT BETWEEN {VALID_AGE[0]} AND {VALID_AGE[1]}",
         "members: gender missing": "SELECT COUNT(*) FROM members WHERE gender IS NULL",
         "train users without logs": "SELECT COUNT(*) FROM train t ANTI JOIN (SELECT DISTINCT msno FROM logs) l USING (msno)",
+        "churn rate: users WITH logs": "SELECT AVG(is_churn) FROM train t SEMI JOIN (SELECT DISTINCT msno FROM logs) l USING (msno)",
+        "churn rate: users WITHOUT logs": "SELECT AVG(is_churn) FROM train t ANTI JOIN (SELECT DISTINCT msno FROM logs) l USING (msno)",
         "train users without member row": "SELECT COUNT(*) FROM train t ANTI JOIN members m USING (msno)",
     }
     rows = [(name, con.execute(sql).fetchone()[0]) for name, sql in checks.items()]
@@ -150,7 +153,8 @@ def build_features(
             registered_via,
             gender,
             CASE WHEN bd BETWEEN {VALID_AGE[0]} AND {VALID_AGE[1]} THEN bd END AS age,
-            (bd NOT BETWEEN {VALID_AGE[0]} AND {VALID_AGE[1]})::INT            AS age_invalid,
+            (bd IS NULL OR bd = 0)::INT                                        AS age_missing,
+            (bd <> 0 AND bd NOT BETWEEN {VALID_AGE[0]} AND {VALID_AGE[1]})::INT AS age_invalid,
             DATE_DIFF('day',
                       STRPTIME(CAST(registration_init_time AS VARCHAR), '%Y%m%d'),
                       DATE '{REFERENCE_DATE}')                                AS tenure_days
@@ -183,6 +187,6 @@ PAYMENT_FEATURES = [
     "n_transactions", "n_cancels", "mean_paid_ratio", "n_free_txn", "n_payment_methods",
     "n_expire_before_txn", "last_plan_days", "last_auto_renew", "has_txn",
 ]
-PROFILE_NUMERIC = ["age", "age_invalid", "tenure_days", "has_member"]
+PROFILE_NUMERIC = ["age", "age_missing", "age_invalid", "tenure_days", "has_member"]
 PROFILE_CATEGORICAL = ["city", "registered_via", "gender"]
 LABEL = "is_churn"
