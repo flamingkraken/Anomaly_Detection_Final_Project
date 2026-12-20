@@ -95,3 +95,28 @@ def test_unseen_category_does_not_crash(df: pd.DataFrame, splits):
     pre = P.build_preprocessor().fit(df.loc[splits[0]])
     new = df.loc[splits[1]].head(3).assign(city="never-seen-city")
     assert np.isfinite(pre.transform(new)).all()
+
+
+@pytest.mark.parametrize(
+    "out_name, raw",
+    [
+        ("log__days_active", "days_active"),
+        ("lin__missingindicator_age", "age"),
+        ("cat__city_13", "city"),
+        ("cat__registered_via_infrequent_sklearn", "registered_via"),
+        ("lin__skip_ratio", "skip_ratio"),
+    ],
+)
+def test_source_feature(out_name: str, raw: str):
+    assert P.source_feature(out_name) == raw
+
+
+def test_feature_groups_partition_the_model_inputs(df: pd.DataFrame, splits):
+    names = P.build_preprocessor().fit(df.loc[splits[0]]).get_feature_names_out()
+    parts = [P.group_columns(names, [g]) for g in P.FEATURE_GROUPS]
+    together = np.concatenate(parts)
+    assert len(together) == len(names) == len(set(together))  # every output column in exactly one group
+    both = P.group_columns(names, ["listening", "profile"])
+    assert len(both) == len(parts[0]) + len(parts[2])
+    with pytest.raises(KeyError):
+        P.group_columns(names, ["nonsense"])

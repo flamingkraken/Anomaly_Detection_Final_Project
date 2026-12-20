@@ -33,3 +33,18 @@ def test_evaluate_returns_all_metrics():
     y = rng.integers(0, 2, 200)
     row = E.evaluate("m", y, rng.random(200), 0.05)
     assert {"ROC-AUC", "PR-AUC", "precision@1%"} <= set(row)
+
+
+def test_evaluate_accuracy_matches_flagging():
+    y = np.array([1, 1, 0, 0, 0, 0, 0, 0, 0, 0])
+    s = np.arange(10)[::-1].astype(float)  # the two churners are the two most anomalous
+    row = E.evaluate("m", y, s, 0.2)
+    assert row["accuracy (top 20%)"] == 1.0 and row["precision (top 20%)"] == 1.0
+
+
+def test_silhouette_flagged_is_high_for_separated_outliers():
+    rng = np.random.default_rng(0)
+    X = np.vstack([rng.normal(size=(190, 2)), rng.normal(20, 1, size=(10, 2))])
+    s = np.r_[np.zeros(190), np.ones(10)]
+    assert E.silhouette_flagged(X, s, 0.05) > 0.8
+    assert np.isnan(E.silhouette_flagged(X, s, 0.005, max_rows=20))  # no flagged user in the subsample: undefined

@@ -46,6 +46,13 @@ LIN_COLS: list[str] = [
 ]
 CAT_COLS: list[str] = list(F.PROFILE_CATEGORICAL)
 
+# Raw feature groups, used to pick the model inputs (Part 2) and for the feature-group ablation.
+FEATURE_GROUPS: dict[str, list[str]] = {
+    "listening": list(F.LISTENING_FEATURES),
+    "payment": list(F.PAYMENT_FEATURES),
+    "profile": F.PROFILE_NUMERIC + F.PROFILE_CATEGORICAL,
+}
+
 
 def _log1p_nonneg(x: np.ndarray) -> np.ndarray:
     """log(1 + x) after clipping negatives to 0 (a module-level function, so the pipeline can be pickled)."""
@@ -90,6 +97,28 @@ def build_preprocessor(min_category_frequency: float = 0.01) -> ColumnTransforme
             ),
         ]
     )
+
+
+def source_feature(output_name: str) -> str:
+    """Raw feature behind one preprocessor output column.
+
+    ``"log__days_active"`` -> ``"days_active"``, ``"lin__missingindicator_age"`` -> ``"age"``,
+    ``"cat__city_13"`` -> ``"city"``.
+    """
+    name = output_name.split("__", 1)[-1].removeprefix("missingindicator_")
+    for c in CAT_COLS:
+        if name.startswith(c + "_"):
+            return c
+    return name
+
+
+def group_columns(feature_names: list[str] | np.ndarray, groups: list[str]) -> np.ndarray:
+    """Indices of the preprocessed columns whose raw feature belongs to one of ``groups`` (keys of FEATURE_GROUPS)."""
+    unknown = set(groups) - set(FEATURE_GROUPS)
+    if unknown:
+        raise KeyError(f"unknown feature groups {sorted(unknown)}")
+    wanted = {c for g in groups for c in FEATURE_GROUPS[g]}
+    return np.array([i for i, n in enumerate(feature_names) if source_feature(n) in wanted], dtype=int)
 
 
 def clean_categoricals(df: pd.DataFrame) -> pd.DataFrame:

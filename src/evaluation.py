@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import (
     ConfusionMatrixDisplay,
+    accuracy_score,
     average_precision_score,
     confusion_matrix,
     f1_score,
@@ -21,6 +22,7 @@ from sklearn.metrics import (
     recall_score,
     roc_auc_score,
     roc_curve,
+    silhouette_score,
 )
 
 
@@ -33,6 +35,7 @@ def precision_at_k(y_true, scores, k_frac: float) -> float:
 
 
 def recall_at_k(y_true, scores, k_frac: float) -> float:
+    """Share of all churners that are among the top k_frac most anomalous users."""
     y_true = np.asarray(y_true)
     k = max(1, int(round(len(scores) * k_frac)))
     top = np.argsort(-np.asarray(scores))[:k]
@@ -49,6 +52,7 @@ def threshold_top_frac(scores, frac: float) -> np.ndarray:
 
 
 def evaluate(name: str, y_true, scores, flag_frac: float, runtime_s: float | None = None) -> dict:
+    """All metrics for one method on one split; threshold metrics flag the top ``flag_frac`` scores as anomalies."""
     y_pred = threshold_top_frac(scores, flag_frac)
     return {
         "method": name,
@@ -57,6 +61,7 @@ def evaluate(name: str, y_true, scores, flag_frac: float, runtime_s: float | Non
         "precision@1%": precision_at_k(y_true, scores, 0.01),
         "precision@5%": precision_at_k(y_true, scores, 0.05),
         "recall@5%": recall_at_k(y_true, scores, 0.05),
+        f"accuracy (top {flag_frac:.0%})": accuracy_score(y_true, y_pred),
         f"precision (top {flag_frac:.0%})": precision_score(y_true, y_pred, zero_division=0),
         f"recall (top {flag_frac:.0%})": recall_score(y_true, y_pred, zero_division=0),
         f"F1 (top {flag_frac:.0%})": f1_score(y_true, y_pred, zero_division=0),
@@ -64,7 +69,31 @@ def evaluate(name: str, y_true, scores, flag_frac: float, runtime_s: float | Non
     }
 
 
+def silhouette_flagged(X, scores, flag_frac: float, max_rows: int = 5_000, seed: int = 42) -> float:
+    """Silhouette of the two-group split "flagged (top ``flag_frac``) vs normal" (label-free; -1 to 1, higher = the
+    flagged users are farther from the normal ones than from each other). Computed on a seeded subsample of rows."""
+    X, y_pred = np.asarray(X), threshold_top_frac(scores, flag_frac)
+    rng = np.random.default_rng(seed)
+    idx = np.arange(len(X)) if len(X) <= max_rows else rng.choice(len(X), max_rows, replace=False)
+    if len(set(y_pred[idx])) < 2:
+        return float("nan")
+    return float(silhouette_score(X[idx], y_pred[idx]))
+
+
+def plot_score_by_label(y_true, scores, title: str, ax=None, bins: int = 60):
+    """Density of the anomaly score for renewers and churners (scores ranked to [0, 1] so methods are comparable)."""
+    ax = ax or plt.gca()
+    r = pd.Series(np.asarray(scores)).rank(pct=True).values
+    y_true = np.asarray(y_true)
+    for lab, name in [(0, "renew"), (1, "churn")]:
+        ax.hist(r[y_true == lab], bins=bins, density=True, alpha=0.5, label=name)
+    ax.set(xlabel="anomaly score (percentile rank)", ylabel="density", title=title)
+    ax.legend()
+    return ax
+
+
 def plot_confusion(y_true, scores, flag_frac: float, title: str, ax=None):
+    """Confusion matrix when the top ``flag_frac`` scores are flagged as anomalies."""
     y_pred = threshold_top_frac(scores, flag_frac)
     cm = confusion_matrix(y_true, y_pred)
     ConfusionMatrixDisplay(cm, display_labels=["renew", "churn"]).plot(ax=ax, colorbar=False)
@@ -114,4 +143,5 @@ def downsample_positives(index, y, rate: float, seed: int = 42):
 
 
 def results_table(rows: list[dict]) -> pd.DataFrame:
+    """Rows from ``evaluate`` as a table indexed by method."""
     return pd.DataFrame(rows).set_index("method").round(4)
