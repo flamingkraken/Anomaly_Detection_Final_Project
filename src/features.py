@@ -23,6 +23,15 @@ SECONDS_PER_DAY = 86_400
 HEAVY_DAY_SECS = 20 * 3_600  # "near impossible" listening day
 VALID_AGE = (10, 90)  # bd = 0 means "not provided"; other values outside this range are invalid
 REFERENCE_DATE = "2017-03-31"  # end of the v2 observation window
+# Several transactions often share the last date (e.g. a renewal and a cancellation on the same day). Ordering by the
+# date alone would pick one of them arbitrarily (DuckDB scans in parallel), so the "last" transaction is defined by a
+# full ordering key: latest date, then latest expiry, then a cancellation after a non-cancellation, then the remaining
+# columns. Both "last_*" features therefore come from the same row, identically in every run.
+LAST_TXN_KEY = (
+    "(transaction_date, membership_expire_date, is_cancel, is_auto_renew, payment_plan_days, "
+    "payment_method_id, actual_amount_paid, plan_list_price)"
+)
+FLOAT_DECIMALS = 6  # parallel float sums differ in the last bits between runs; rounding makes the table reproducible
 
 FILES = {
     "train": "train_v2.csv",
@@ -68,6 +77,10 @@ def data_quality_report(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
         "txn: paid != list price": "SELECT COUNT(*) FROM txn WHERE actual_amount_paid <> plan_list_price",
         "txn: paid = 0": "SELECT COUNT(*) FROM txn WHERE actual_amount_paid = 0",
         "txn: expire < transaction": "SELECT COUNT(*) FROM txn WHERE membership_expire_date < transaction_date",
+        "txn: users with >1 transaction on their last date": (
+            "SELECT COUNT(*) FROM (SELECT msno FROM (SELECT msno FROM txn QUALIFY transaction_date = "
+            "MAX(transaction_date) OVER (PARTITION BY msno)) GROUP BY msno HAVING COUNT(*) > 1)"
+        ),
         "members: rows": "SELECT COUNT(*) FROM members",
         "members: bd = 0 (age not provided)": "SELECT COUNT(*) FROM members WHERE bd = 0",
         f"members: bd invalid (non-zero, outside {VALID_AGE})": (
@@ -142,8 +155,8 @@ def build_features(
             SUM((actual_amount_paid = 0)::INT)                         AS n_free_txn,
             COUNT(DISTINCT payment_method_id)                          AS n_payment_methods,
             SUM((membership_expire_date < transaction_date)::INT)      AS n_expire_before_txn,
-            ARG_MAX(payment_plan_days, transaction_date)               AS last_plan_days,
-            ARG_MAX(is_auto_renew, transaction_date)                   AS last_auto_renew
+            ARG_MAX(payment_plan_days, {LAST_TXN_KEY})                AS last_plan_days,
+            ARG_MAX(is_auto_renew, {LAST_TXN_KEY})                    AS last_auto_renew
         FROM txn SEMI JOIN users USING (msno)
         GROUP BY msno
     ),
@@ -175,7 +188,10 @@ def build_features(
     LEFT JOIN mem_f m USING (msno)
     ORDER BY u.msno
     """
-    return con.execute(sql).df()
+    df = con.execute(sql).df()
+    floats = df.select_dtypes("floating").columns
+    df[floats] = df[floats].round(FLOAT_DECIMALS)
+    return df
 
 
 # Column groups used later in the notebook

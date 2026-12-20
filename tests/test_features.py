@@ -99,3 +99,39 @@ def test_build_features_sample_size_and_rate(sample_dir):
     part = F.build_features(con, sample_users=300, seed=3)
     assert len(part) <= 300 and set(part["msno"]) <= set(full["msno"])
     con.close()
+
+
+def test_last_transaction_ties_are_resolved_from_one_row(tmp_path, sample_dir):
+    """Two transactions on the same last date (renewal + cancellation): both last_* features must come from the same
+    row, chosen by the documented key (later expiry first, then the cancellation), whatever the file order."""
+    import shutil
+
+    for f in sample_dir.glob("*.csv"):
+        shutil.copy(f, tmp_path / f.name)
+    user = pd.read_csv(tmp_path / "train_v2.csv")["msno"].iloc[0]
+    txn = pd.read_csv(tmp_path / "transactions_v2.csv")
+    txn = txn[txn["msno"] != user]
+    rows = pd.DataFrame(
+        {
+            "msno": [user] * 3,
+            "payment_method_id": [41, 41, 38],
+            "payment_plan_days": [30, 90, 7],
+            "plan_list_price": [149, 447, 35],
+            "actual_amount_paid": [149, 447, 35],
+            "is_auto_renew": [1, 0, 1],
+            "transaction_date": [20170320, 20170320, 20170301],
+            "membership_expire_date": [20170420, 20170420, 20170308],
+            "is_cancel": [0, 1, 0],
+        }
+    )
+    for order in ([0, 1, 2], [1, 0, 2], [2, 1, 0]):
+        pd.concat([rows.iloc[order], txn]).to_csv(tmp_path / "transactions_v2.csv", index=False)
+        con = F.connect(tmp_path)
+        r = F.build_features(con, require_logs=False).set_index("msno").loc[user]
+        con.close()
+        assert (r["last_plan_days"], r["last_auto_renew"]) == (90, 0)  # the cancellation row, never a mix
+
+
+def test_build_features_is_reproducible(con):
+    a, b = F.build_features(con), F.build_features(con)
+    pd.testing.assert_frame_equal(a, b)
