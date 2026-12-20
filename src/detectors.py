@@ -275,6 +275,51 @@ class OCSVM(Detector):
         return -self.model_.decision_function(X)
 
 
+class PCAReconstruction(Detector):
+    """PCA fitted on the training split; anomalies are badly reconstructed by the main principal components.
+
+    ``n_components``: an int, or a float in (0, 1) = share of variance to keep. ``score_type``:
+
+    * ``"spe"``: squared prediction error ||x - x_hat||^2 (the Q statistic of PCA process monitoring): how far a user
+      lies from the principal subspace, i.e. breaks the usual correlations between features;
+    * ``"t2"``: Hotelling's T^2 inside the subspace, sum_k t_k^2 / lambda_k: how extreme a user is *along* the usual
+      directions of variation;
+    * ``"both"``: the sum of SPE and T^2, each divided by its training median so that they are on one scale.
+    """
+
+    name = "PCA"
+
+    def __init__(self, n_components: int | float = 0.9, score_type: str = "spe", random_state: int = 42) -> None:
+        if score_type not in {"spe", "t2", "both"}:
+            raise ValueError(f"unknown score_type {score_type!r}")
+        self.n_components = n_components
+        self.score_type = score_type
+        self.random_state = random_state
+        self.name = {"spe": "PCA (SPE)", "t2": "PCA (T²)", "both": "PCA (SPE + T²)"}[score_type]
+
+    def fit(self, X: np.ndarray) -> PCAReconstruction:
+        self.pca_ = PCA(self.n_components, svd_solver="full", random_state=self.random_state).fit(X)
+        self.n_components_ = int(self.pca_.n_components_)
+        spe, t2 = self._parts(X)
+        self.spe_med_ = float(np.median(spe)) or 1.0
+        self.t2_med_ = float(np.median(t2)) or 1.0
+        return self
+
+    def _parts(self, X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        T = self.pca_.transform(X)
+        spe = ((X - self.pca_.inverse_transform(T)) ** 2).sum(axis=1)
+        t2 = (T**2 / self.pca_.explained_variance_).sum(axis=1)
+        return spe, t2
+
+    def score(self, X: np.ndarray) -> np.ndarray:
+        spe, t2 = self._parts(X)
+        if self.score_type == "spe":
+            return spe
+        if self.score_type == "t2":
+            return t2
+        return spe / self.spe_med_ + t2 / self.t2_med_
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Tuning helpers
 # ---------------------------------------------------------------------------------------------------------------------
