@@ -90,11 +90,14 @@ def build_features(
     require_logs: bool = True,
 ) -> pd.DataFrame:
     """Return the per-user feature table (one row per msno, label `is_churn`)."""
-    sample_clause = f"USING SAMPLE reservoir({int(sample_users)} ROWS) REPEATABLE ({int(seed)})" if sample_users else ""
+    # Uniform, order-independent and reproducible sample: rank users by a seeded hash of their ID.
+    # (DuckDB's reservoir sample on a parallel CSV scan favours early chunks of the file, and train_v2.csv
+    # lists most churners first, which gave a 25% churn rate instead of 9% on the real data.)
+    sample_clause = f"ORDER BY hash(msno || '{int(seed)}') LIMIT {int(sample_users)}" if sample_users else ""
     join_logs = "INNER JOIN" if require_logs else "LEFT JOIN"
 
     sql = f"""
-    WITH users AS (
+    WITH users AS MATERIALIZED (
         SELECT msno, is_churn FROM train {sample_clause}
     ),
     window_days AS (

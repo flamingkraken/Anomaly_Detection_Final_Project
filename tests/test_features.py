@@ -74,3 +74,28 @@ def test_sampling_is_repeatable(con):
 def test_data_quality_report_has_checks(con):
     dq = F.data_quality_report(con)
     assert list(dq.columns) == ["check", "value"] and len(dq) >= 15
+
+
+def test_sample_is_unbiased_when_file_is_sorted_by_label(tmp_path, sample_dir):
+    """Regression: the real train_v2.csv lists churners first. A reservoir sample on DuckDB's parallel CSV scan
+    then over-sampled churners (25% instead of 9%). The sample must keep the overall churn rate."""
+    import shutil
+
+    for f in sample_dir.glob("*.csv"):
+        shutil.copy(f, tmp_path / f.name)
+    n, n_churn = 400_000, 40_000  # large enough for a multi-chunk parallel scan
+    train = pd.DataFrame({"msno": [f"s{i:07d}" for i in range(n)], "is_churn": [1] * n_churn + [0] * (n - n_churn)})
+    train.to_csv(tmp_path / "train_v2.csv", index=False)  # 10% churn, all churners at the top of the file
+    con = F.connect(tmp_path)
+    df = F.build_features(con, sample_users=20_000, seed=42, require_logs=False)
+    con.close()
+    assert len(df) == 20_000
+    assert abs(df[F.LABEL].mean() - 0.10) < 0.01
+
+
+def test_build_features_sample_size_and_rate(sample_dir):
+    con = F.connect(sample_dir)
+    full = F.build_features(con)
+    part = F.build_features(con, sample_users=300, seed=3)
+    assert len(part) <= 300 and set(part["msno"]) <= set(full["msno"])
+    con.close()

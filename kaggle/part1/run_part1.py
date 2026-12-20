@@ -22,8 +22,9 @@ from pathlib import Path
 REPO = "https://github.com/flamingkraken/anomaly_detection_final_project"
 BRANCH = os.environ.get("KKBOX_BRANCH", "part1-eda-preprocessing")
 WORK = Path("/kaggle/working")
-CODE = WORK / "code"
-RAW = WORK / "raw"
+TMP = Path("/tmp/kkbox")  # outside /kaggle/working, so the competition data is never part of the kernel output
+CODE = TMP / "code"
+RAW = TMP / "raw"
 OUT = WORK / "outputs"
 WANTED = ["train_v2", "user_logs_v2", "transactions_v2", "members_v3"]
 LAST_PART1_CELL = 18  # notebook cell index of the preprocessing / split cell (end of Part 1)
@@ -86,7 +87,7 @@ def main() -> None:
     os.environ.update(
         KKBOX_RAW_DIR=str(RAW),
         KKBOX_FIG_DIR=str(OUT / "figures"),
-        KKBOX_PROC_DIR=str(WORK / "processed"),
+        KKBOX_PROC_DIR=str(TMP / "processed"),
         MPLBACKEND="Agg",
     )
 
@@ -101,7 +102,7 @@ from pathlib import Path
 parts = []
 def add(title, obj):
     parts.append(f"## {{title}}\\n\\n" + obj.to_markdown(floatfmt=".4g") + "\\n")
-parts.append("# Part 1 statistics (full data, commit {sha[:7]})\\n")
+parts.append(f"# Part 1 statistics (commit {sha[:7]}, sample of {{SAMPLE_USERS or 'all'}} train users)\\n")
 parts.append(f"Users after sampling: {{len(df):,}}; churn rate {{df[F.LABEL].mean():.4f}}; "
              f"X_train {{X_train.shape}}; SAMPLE_USERS={{SAMPLE_USERS}}\\n")
 add("Data-quality report (raw files)", dq.set_index("check"))
