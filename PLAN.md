@@ -12,10 +12,29 @@ in the report.** About 10 groups will be picked at random for a 10-minute Zoom i
 Grading: understanding and correct application 30%, code quality 20%, visualisations and explanations 20%,
 depth of analysis and comparison 20%, clarity and academic writing 10%, bonus up to +5%.
 
-| Part | Scope | Branch | Status |
+## Workflow for every stage
+1. New branch from an up-to-date `main` (`partN-...`).
+2. Code in `src/` with pytest tests on the synthetic sample; the notebook only calls it.
+3. `pytest`, `pytest -m slow` (whole notebook on synthetic data) and `ruff` pass.
+4. Run on the real data in a Kaggle kernel (`kaggle/partN`); the data never leaves Kaggle, outputs are tables and plots only.
+5. Write the text from the run's numbers: theory, hyperparameter rationale, a takeaway after every plot.
+6. PR into `main`; the team reviews before merging.
+
+**Done when:** tests pass, the notebook runs on Kaggle without errors, no user IDs in outputs, every number in the
+text comes from the run, and the guideline items the stage covers are ticked in the table below.
+
+## Stages
+
+| Stage | Dates | Scope | Status |
 |---|---|---|---|
-| 1 | Data understanding & preprocessing (EDA): data description, data-quality checks, missing values, scaling, first visualisations, train/val/test split | `part1-eda-preprocessing` | in progress |
-| 2 | Methods: traditional, model-based, dimensionality reduction / DL, plus the additional advanced method | | |
-| 3 | Evaluation and comparison of methods | | |
-| 4 | Visualisation of results | | |
-| 5 | Conclusions, anomaly characterisation, report | | |
+| 1. EDA & preprocessing | 20–23.12 | data description, data-quality checks, missing values, scaling, first plots, train/val/test split | final Kaggle run, then PR |
+| 2. Traditional & model-based | 27–31.12 | `src/detectors.py` with one `fit`/`score` interface: MAD z-score, LOF, DBSCAN (eps from k-distance, core/border/noise map), Isolation Forest, GMM (BIC), One-Class SVM (subsample, runtime); grid search on validation; theory + plot + takeaway for each; decide the main feature set (recommended: listening + profile, payments only in the ablation) | |
+| 3. Dim. reduction, DL & 4th method | 3–8.1 | PCA reconstruction error (90% variance), autoencoder (bottleneck/layers/epochs, loss curve), **Deep SVDD** as the additional method not in the tutorial code, explained in depth; Kaggle GPU. HW10 due 4.1 | |
+| 4. Comparison, characterisation, bonus | 8–11.1 | summary table (ROC-AUC, PR-AUC, precision@k, Accuracy, Precision, Recall, F1, Silhouette, runtime), ROC/PR, confusion matrices, method agreement, t-SNE with anomalies; K-means on the top 1% to name anomaly types and their churn rate; bonus: injected synthetic anomalies with ground truth, scalability (log-log runtime), feature-group ablation | |
+| 5. Report | 11–15.1 | English, structured as the guidelines (background, data, EDA & preprocessing, methods, results & comparison, conclusions); every explanation in the report; figures from `figures/`, numbers from the executed notebook | |
+| 6. Review & submission | 15–17.1 | read-only reviewers (leakage, statistics, code, report vs guidelines and grading table), fixes, final clean Kaggle run, submit ZIP (report + executed notebook) on 17.1 | |
+| After | | prepare for the possible 10-minute Zoom interview: every team member must understand the whole project | |
+
+**Key finding from stage 1 that shapes the rest:** churn is mainly a payment phenomenon (auto-renew on for 46% of
+churners vs 92% of renewers), while listening behaviour is almost the same for both. Churn is therefore a weak proxy
+for behavioural anomalies; the evaluation must not rely on churn alone.
