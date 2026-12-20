@@ -141,3 +141,15 @@ def test_clone_leaves_the_fitted_detector_untouched(planted):
     before = det.score(X_test)
     det.clone().fit(X_train[:, :3])  # refit a copy on other columns
     np.testing.assert_allclose(det.score(X_test), before)
+
+
+def test_grid_search_averages_over_seeds(planted):
+    X_train, X_test, y_test = planted
+    res = D.grid_search(D.IForest, D.param_grid(n_estimators=[20]), X_train, X_test, y_test, seeds=[0, 1, 2])
+    assert "val PR-AUC sd" in res.columns and len(res) == 1
+    single = [
+        D.grid_search(D.IForest, [{"n_estimators": 20, "random_state": s}], X_train, X_test, y_test)["val PR-AUC"][0]
+        for s in [0, 1, 2]
+    ]
+    assert res["val PR-AUC"][0] == pytest.approx(np.mean(single))
+    assert res["val PR-AUC sd"][0] == pytest.approx(np.std(single, ddof=1))

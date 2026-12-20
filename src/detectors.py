@@ -342,23 +342,29 @@ def grid_search(
     X_train: np.ndarray,
     X_val: np.ndarray,
     y_val: np.ndarray,
+    seeds: Iterable[int] | None = None,
 ) -> pd.DataFrame:
     """Fit ``make(**params)`` on TRAIN for every parameter set and score VALIDATION.
 
     The label is used only here, to rank the settings (validation PR-AUC, the main metric); it never reaches ``fit``.
-    Returns one row per setting with validation PR-AUC, ROC-AUC and the fit + score time, best setting first.
+    With ``seeds``, every setting is fitted once per seed (``random_state``) and ranked by the MEAN validation PR-AUC,
+    with its standard deviation in "val PR-AUC sd": for unstable methods this keeps seed noise from choosing the
+    setting. Returns one row per setting with validation PR-AUC, ROC-AUC and the fit + score time, best first.
     """
+    seed_list = list(seeds) if seeds is not None else [None]
     rows = []
     for params in grid:
-        scores, secs = make(**params).fit_score(X_train, X_val)
-        rows.append(
-            {
-                **params,
-                "val PR-AUC": average_precision_score(y_val, scores),
-                "val ROC-AUC": roc_auc_score(y_val, scores),
-                "seconds": secs,
-            }
-        )
+        pr, roc, secs = [], [], 0.0
+        for seed in seed_list:
+            kwargs = dict(params) if seed is None else {**params, "random_state": seed}
+            scores, t = make(**kwargs).fit_score(X_train, X_val)
+            pr.append(average_precision_score(y_val, scores))
+            roc.append(roc_auc_score(y_val, scores))
+            secs += t
+        row = {**params, "val PR-AUC": float(np.mean(pr)), "val ROC-AUC": float(np.mean(roc)), "seconds": secs}
+        if seeds is not None:
+            row["val PR-AUC sd"] = float(np.std(pr, ddof=1)) if len(pr) > 1 else 0.0
+        rows.append(row)
     return pd.DataFrame(rows).sort_values("val PR-AUC", ascending=False, kind="stable").reset_index(drop=True)
 
 

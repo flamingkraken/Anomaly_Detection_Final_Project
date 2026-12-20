@@ -4,9 +4,10 @@ Both are trained on the TRAIN split without labels. A seeded 10% of the training
 early stopping (an unlabelled reconstruction / distance loss), so the validation split with churn labels is used only
 by the grid search, exactly as for the other methods.
 
-Reproducibility: training runs on the CPU with fixed seeds and on ONE thread. With several threads, PyTorch splits the
-sums inside matrix products differently from run to run; the last-bit differences grow during training and changed
-Deep SVDD's validation PR-AUC from 0.269 to 0.222 between two Kaggle runs on identical inputs.
+Reproducibility: training runs on the CPU with fixed seeds, on ONE thread and in float64. In float32, rounding
+differences (from thread scheduling and between CPU types) grew during training: two Kaggle runs of the same commit gave
+Deep SVDD validation PR-AUC 0.224 and 0.240 and chose different representation sizes. Deep SVDD is also sensitive to
+the seed itself, so its grid search averages over several seeds (``detectors.grid_search(..., seeds=...)``).
 """
 
 from __future__ import annotations
@@ -20,6 +21,8 @@ import torch
 from torch import nn
 
 from src.detectors import Detector
+
+DTYPE = torch.float64  # float32 rounding differences between CPU types grew into different Deep SVDD models
 
 
 def _seed_everything(seed: int) -> None:
@@ -43,7 +46,7 @@ def _mlp(sizes: list[int], bias: bool = True, last_activation: bool = False) -> 
     """Fully connected layers ``sizes[0] -> ... -> sizes[-1]`` with LeakyReLU between them."""
     layers: list[nn.Module] = []
     for i, (a, b) in enumerate(zip(sizes[:-1], sizes[1:], strict=True)):
-        layers.append(nn.Linear(a, b, bias=bias))
+        layers.append(nn.Linear(a, b, bias=bias, dtype=DTYPE))
         if i < len(sizes) - 2 or last_activation:
             layers.append(nn.LeakyReLU(0.1))
     return nn.Sequential(*layers)
@@ -53,7 +56,7 @@ def _split_holdout(X: np.ndarray, frac: float, seed: int) -> tuple[torch.Tensor,
     """Seeded split of the training rows into a fitting part and an unlabelled early-stopping part."""
     idx = np.random.default_rng(seed).permutation(len(X))
     n_hold = max(1, int(round(frac * len(X)))) if len(X) > 10 else 0
-    t = torch.as_tensor(np.asarray(X, dtype=np.float32))
+    t = torch.as_tensor(np.asarray(X, dtype=np.float64))
     return t[idx[n_hold:]], t[idx[:n_hold]] if n_hold else t[idx[:1]]
 
 
@@ -148,7 +151,7 @@ class Autoencoder(Detector):
         return self
 
     def score(self, X: np.ndarray) -> np.ndarray:
-        return _batched(self.model_, torch.as_tensor(np.asarray(X, dtype=np.float32)), self._rows)
+        return _batched(self.model_, torch.as_tensor(np.asarray(X, dtype=np.float64)), self._rows)
 
 
 class DeepSVDD(Detector):
@@ -220,7 +223,7 @@ class DeepSVDD(Detector):
 
     def embed(self, X: np.ndarray) -> np.ndarray:
         """Representations phi(x), e.g. to plot the hypersphere."""
-        return _batched(self.model_, torch.as_tensor(np.asarray(X, dtype=np.float32)), lambda m, x: m(x))
+        return _batched(self.model_, torch.as_tensor(np.asarray(X, dtype=np.float64)), lambda m, x: m(x))
 
     def score(self, X: np.ndarray) -> np.ndarray:
-        return _batched(self.model_, torch.as_tensor(np.asarray(X, dtype=np.float32)), self._rows)
+        return _batched(self.model_, torch.as_tensor(np.asarray(X, dtype=np.float64)), self._rows)

@@ -100,8 +100,8 @@ def main() -> None:
     stats_cell = f"""
 from pathlib import Path
 parts = []
-def add(title, obj):
-    parts.append(f"## {{title}}\\n\\n" + obj.to_markdown(floatfmt=".4g") + "\\n")
+def add(title, obj, fmt=".4g"):
+    parts.append(f"## {{title}}\\n\\n" + obj.to_markdown(floatfmt=fmt) + "\\n")
 parts.append(f"# Part 3 statistics (commit {sha[:7]}, sample of {{SAMPLE_USERS or 'all'}} train users)\\n")
 parts.append(f"Users: {{len(df):,}}; churn {{df[F.LABEL].mean():.4f}}; val churn {{y_val.mean():.4f}}; "
              f"test churn {{y_test.mean():.4f}}; X_tr {{X_tr.shape}}; behaviour cols {{len(beh_cols)}}\\n")
@@ -127,7 +127,7 @@ add("AE history", hist_ae)
 add("SVDD history", hist_svdd)
 add("Seed stability (validation)", stability.groupby("method", sort=False)[["val PR-AUC", "val ROC-AUC"]]
     .agg(["mean", "std", "min", "max"]))
-add("Data-quality report", dq.set_index("check"))
+add("Data-quality report", dq.set_index("check"), fmt=".10g")
 add("Main (test)", part3_main)
 add("Behaviour only (test)", part3_behaviour)
 Path("{OUT / "part3_stats.md"}").write_text("\\n".join(parts))
