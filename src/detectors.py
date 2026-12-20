@@ -325,6 +325,36 @@ class PCAReconstruction(Detector):
         return spe / self.spe_med_ + t2 / self.t2_med_
 
 
+class SeedEnsemble(Detector):
+    """Average of one detector trained with several random seeds (for methods whose result depends on the seed).
+
+    Each member's scores are put on a common scale with the median and IQR of its own TRAINING scores, then averaged.
+    Averaging removes most of the seed-to-seed (and machine-to-machine rounding) variation of a single network.
+    """
+
+    def __init__(self, base: Detector, seeds: Iterable[int] = (42, 7, 2027)) -> None:
+        self.base = base
+        self.seeds = tuple(seeds)
+        self.name = base.name
+
+    def fit(self, X: np.ndarray) -> SeedEnsemble:
+        self.members_, self.centre_, self.scale_ = [], [], []
+        for seed in self.seeds:
+            m = self.base.clone()
+            m.random_state = seed
+            m.fit(X)
+            s = m.score(X)
+            q1, med, q3 = np.percentile(s, [25, 50, 75])
+            self.members_.append(m)
+            self.centre_.append(med)
+            self.scale_.append(q3 - q1 if q3 > q1 else 1.0)
+        return self
+
+    def score(self, X: np.ndarray) -> np.ndarray:
+        parts = [(m.score(X) - c) / sc for m, c, sc in zip(self.members_, self.centre_, self.scale_, strict=True)]
+        return np.mean(parts, axis=0)
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Tuning helpers
 # ---------------------------------------------------------------------------------------------------------------------

@@ -153,3 +153,15 @@ def test_grid_search_averages_over_seeds(planted):
     ]
     assert res["val PR-AUC"][0] == pytest.approx(np.mean(single))
     assert res["val PR-AUC sd"][0] == pytest.approx(np.std(single, ddof=1))
+
+
+def test_seed_ensemble_averages_scaled_members(planted):
+    X_train, X_test, y_test = planted
+    ens = D.SeedEnsemble(D.IForest(n_estimators=30), seeds=[0, 1, 2]).fit(X_train)
+    assert [m.random_state for m in ens.members_] == [0, 1, 2] and ens.name == "Isolation Forest"
+    s = ens.score(X_test)
+    manual = np.mean(
+        [(m.score(X_test) - c) / sc for m, c, sc in zip(ens.members_, ens.centre_, ens.scale_, strict=True)], axis=0
+    )
+    np.testing.assert_allclose(s, manual)
+    assert roc_auc_score(y_test, s) > 0.95
