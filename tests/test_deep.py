@@ -85,3 +85,12 @@ def test_deep_svdd_avoids_hypersphere_collapse(planted):
     emb = m.embed(X_test)
     assert emb.shape == (len(X_test), 8) and emb.std(axis=0).max() > 1e-4  # not all mapped to one point
     np.testing.assert_allclose(m.score(X_test), ((emb - m.c_.numpy()) ** 2).sum(axis=1), rtol=1e-5)
+
+
+def test_training_restores_thread_setting(planted):
+    import torch
+
+    X_train, _, _ = planted
+    before = torch.get_num_threads()
+    deep.Autoencoder(bottleneck=LATENT, hidden=(16,), epochs=2, batch_size=64).fit(X_train)
+    assert torch.get_num_threads() == before

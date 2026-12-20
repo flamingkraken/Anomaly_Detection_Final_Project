@@ -2,13 +2,18 @@
 
 Both are trained on the TRAIN split without labels. A seeded 10% of the training rows is held out *inside* ``fit`` for
 early stopping (an unlabelled reconstruction / distance loss), so the validation split with churn labels is used only
-by the grid search, exactly as for the other methods. Training runs on the CPU with fixed seeds, so results are
-reproducible run to run.
+by the grid search, exactly as for the other methods.
+
+Reproducibility: training runs on the CPU with fixed seeds and on ONE thread. With several threads, PyTorch splits the
+sums inside matrix products differently from run to run; the last-bit differences grow during training and changed
+Deep SVDD's validation PR-AUC from 0.269 to 0.222 between two Kaggle runs on identical inputs.
 """
 
 from __future__ import annotations
 
 import copy
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 import numpy as np
 import torch
@@ -18,8 +23,20 @@ from src.detectors import Detector
 
 
 def _seed_everything(seed: int) -> None:
+    """Seed PyTorch and NumPy."""
     torch.manual_seed(seed)
     np.random.seed(seed)
+
+
+@contextmanager
+def single_thread() -> Iterator[None]:
+    """Run PyTorch on one CPU thread (bit-for-bit reproducible sums), then restore the previous setting."""
+    before = torch.get_num_threads()
+    torch.set_num_threads(1)
+    try:
+        yield
+    finally:
+        torch.set_num_threads(before)
 
 
 def _mlp(sizes: list[int], bias: bool = True, last_activation: bool = False) -> nn.Sequential:
@@ -44,7 +61,7 @@ def _batched(model: nn.Module, X: torch.Tensor, fn, batch_size: int = 8192) -> n
     """Apply ``fn(model, batch)`` in eval mode over ``X`` in batches and concatenate the per-row results."""
     model.eval()
     out = []
-    with torch.no_grad():
+    with torch.no_grad(), single_thread():
         for i in range(0, len(X), batch_size):
             out.append(fn(model, X[i : i + batch_size]))
     return torch.cat(out).numpy()
@@ -117,6 +134,10 @@ class Autoencoder(Detector):
         return ((model(x) - x) ** 2).mean(dim=1)
 
     def fit(self, X: np.ndarray) -> Autoencoder:
+        with single_thread():
+            return self._fit(X)
+
+    def _fit(self, X: np.ndarray) -> Autoencoder:
         _seed_everything(self.random_state)
         d = X.shape[1]
         enc = [d, *self.hidden, self.bottleneck]
@@ -173,6 +194,10 @@ class DeepSVDD(Detector):
         return ((model(x) - self.c_) ** 2).sum(dim=1)
 
     def fit(self, X: np.ndarray) -> DeepSVDD:
+        with single_thread():
+            return self._fit(X)
+
+    def _fit(self, X: np.ndarray) -> DeepSVDD:
         _seed_everything(self.random_state)
         sizes = [X.shape[1], *self.hidden, self.rep_dim]
         self.model_ = _mlp(sizes, bias=False)

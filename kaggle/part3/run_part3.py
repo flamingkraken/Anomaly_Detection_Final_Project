@@ -125,6 +125,9 @@ parts.append("PCA cumulative variance: "
              + ", ".join(f"{{v:.3f}}" for v in np.cumsum(full_pca.explained_variance_ratio_)[:25]) + "\\n")
 add("AE history", hist_ae)
 add("SVDD history", hist_svdd)
+add("Seed stability (validation)", stability.groupby("method", sort=False)[["val PR-AUC", "val ROC-AUC"]]
+    .agg(["mean", "std", "min", "max"]))
+add("Data-quality report", dq.set_index("check"))
 add("Main (test)", part3_main)
 add("Behaviour only (test)", part3_behaviour)
 Path("{OUT / "part3_stats.md"}").write_text("\\n".join(parts))
