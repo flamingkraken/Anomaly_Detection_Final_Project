@@ -12,7 +12,14 @@ Data: [WSDM — KKBox's Churn Prediction Challenge](https://www.kaggle.com/c/kkb
 ```
 notebooks/anomaly_detection.ipynb   main notebook (all tasks, in report order)
 src/features.py                     DuckDB feature engineering: one row per user
-src/evaluation.py                   shared metrics and plots (ROC/PR, precision@k, confusion matrix)
+src/eda.py                          EDA summary tables (aggregates only)
+src/preprocess.py                   imputation, log1p, RobustScaler, one-hot, feature groups, train/val/test split
+src/detectors.py                    robust z-score, LOF, DBSCAN, Isolation Forest, GMM, One-Class SVM, PCA (SPE/T²),
+                                    one fit/score interface + grid search on validation
+src/deep.py                         PyTorch autoencoder and Deep SVDD
+src/evaluation.py                   shared metrics and plots (ROC/PR, precision@k, confusion matrix, silhouette)
+kaggle/partN/                       Kaggle kernels that run the notebook on the real data (data never leaves Kaggle)
+tests/                              pytest suite on synthetic data (`pytest`, `pytest -m slow` runs the notebook)
 scripts/download_data.py            downloads + extracts the v2 files from Kaggle into data/raw/
 scripts/make_sample_data.py         small SYNTHETIC dataset with the same columns, for testing only
 data/                               not in git (too large): raw/, processed/, sample/
@@ -23,7 +30,7 @@ report/                             final report
 ## Setup
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements.txt      # = pip install -e ".[methods,data,dev]"
 ```
 
 ## Getting the data
@@ -56,13 +63,5 @@ hyperparameters on the validation split and to report results on the test split 
 Main metrics: PR-AUC and precision@k, because churners are a minority and retention teams act on the top-k users.
 
 ## Status
-| Section | Status |
-|---|---|
-| Data loading, data-quality checks, feature engineering | done |
-| EDA, preprocessing, train/val/test split | done (write-up text to add) |
-| Traditional: robust z-score (MAD) | done; LOF / DBSCAN TODO |
-| Model-based: Isolation Forest (+ grid search) | done; GMM / OC-SVM TODO |
-| PCA, Autoencoder | TODO |
-| Additional advanced method | TODO |
-| Comparison table, ROC/PR, confusion matrices, method agreement | done (fills in automatically) |
-| Anomaly characterisation, scalability | TODO |
+See `PLAN.md` for the staged plan. Parts 1–3 (EDA and preprocessing; methods 1–2; PCA, autoencoder and Deep SVDD)
+are on branch `part1-eda-preprocessing` (PR #1). Comparison, characterisation, bonus and report follow.

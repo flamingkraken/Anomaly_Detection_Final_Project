@@ -25,7 +25,7 @@ The course guidelines are summarised in `PLAN.md`; read it first and **do only t
 ## Running
 ```bash
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
+pip install -e ".[methods,dev]"                        # methods = torch, pyod, shap
 python scripts/make_sample_data.py                    # synthetic data for tests
 pytest                                                # fast tests (~seconds)
 pytest -m slow                                        # executes the whole notebook on the synthetic sample
@@ -34,4 +34,5 @@ ruff check . && ruff format --check .
 The notebook reads `KKBOX_RAW_DIR` (default `data/raw`) and `KKBOX_SAMPLE_USERS` (default `200000`; `0` = all users)
 from the environment, so the same notebook runs on the real data and on the synthetic sample.
 
-Tested with Python 3.13, duckdb 2.0, pandas 3.1, numpy 2.5, scikit-learn 1.10.
+Tested with Python 3.13, duckdb 2.0, pandas 3.1, numpy 2.5, scikit-learn 1.10, torch 2.16 (CPU).
+Real-data runs: `kaggle kernels push -p kaggle/partN` (competition data attached; outputs are tables and figures only).
