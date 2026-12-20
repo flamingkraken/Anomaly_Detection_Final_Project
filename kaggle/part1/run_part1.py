@@ -27,7 +27,7 @@ CODE = TMP / "code"
 RAW = TMP / "raw"
 OUT = WORK / "outputs"
 WANTED = ["train_v2", "user_logs_v2", "transactions_v2", "members_v3"]
-LAST_PART1_CELL = 18  # notebook cell index of the preprocessing / split cell (end of Part 1)
+END_OF_PART1 = "### Evaluation protocol"  # first Markdown cell after Part 1
 
 
 def sh(*cmd: str, cwd: Path | None = None) -> str:
@@ -95,7 +95,8 @@ def main() -> None:
     from nbclient import NotebookClient
 
     nb = nbformat.read(CODE / "notebooks" / "anomaly_detection.ipynb", as_version=4)
-    nb.cells = nb.cells[: LAST_PART1_CELL + 1]
+    end = next(i for i, c in enumerate(nb.cells) if c.source.startswith(END_OF_PART1))
+    nb.cells = nb.cells[:end]
     stats_cell = f"""
 from src import eda
 from pathlib import Path

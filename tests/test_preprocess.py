@@ -23,7 +23,9 @@ def splits(df: pd.DataFrame):
 def test_every_column_is_assigned_once():
     cols = P.LOG_COLS + P.LIN_COLS + P.CAT_COLS
     assert len(cols) == len(set(cols))
-    assert set(cols) == set(F.LISTENING_FEATURES + F.PAYMENT_FEATURES + F.PROFILE_NUMERIC + F.PROFILE_CATEGORICAL)
+    all_features = set(F.LISTENING_FEATURES + F.PAYMENT_FEATURES + F.PROFILE_NUMERIC + F.PROFILE_CATEGORICAL)
+    assert set(cols) | set(P.DROPPED) == all_features
+    assert not set(cols) & set(P.DROPPED)
 
 
 def test_label_and_id_are_not_inputs():

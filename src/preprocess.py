@@ -36,7 +36,14 @@ LOG_COLS: list[str] = [
     "last_plan_days",
     "tenure_days",
 ]
-LIN_COLS: list[str] = [c for c in F.LISTENING_FEATURES + F.PAYMENT_FEATURES + F.PROFILE_NUMERIC if c not in LOG_COLS]
+# Kept in the feature table for the EDA, but not used as model inputs (reasons from the Part 1 EDA).
+DROPPED: dict[str, str] = {
+    "active_ratio": "days_active / 31: identical information (Spearman 1.0)",
+    "has_member": "constant for 99.999% of users",
+}
+LIN_COLS: list[str] = [
+    c for c in F.LISTENING_FEATURES + F.PAYMENT_FEATURES + F.PROFILE_NUMERIC if c not in LOG_COLS and c not in DROPPED
+]
 CAT_COLS: list[str] = list(F.PROFILE_CATEGORICAL)
 
 
