@@ -11,6 +11,7 @@ Expected raw files (in data/raw/):
                           membership_expire_date, is_cancel
     members_v3.csv        msno, city, bd, gender, registered_via, registration_init_time
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -19,9 +20,9 @@ import duckdb
 import pandas as pd
 
 SECONDS_PER_DAY = 86_400
-HEAVY_DAY_SECS = 20 * 3_600          # "near impossible" listening day
-VALID_AGE = (10, 90)                 # bd = 0 means "not provided"; other values outside this range are invalid
-REFERENCE_DATE = "2017-03-31"        # end of the v2 observation window
+HEAVY_DAY_SECS = 20 * 3_600  # "near impossible" listening day
+VALID_AGE = (10, 90)  # bd = 0 means "not provided"; other values outside this range are invalid
+REFERENCE_DATE = "2017-03-31"  # end of the v2 observation window
 
 FILES = {
     "train": "train_v2.csv",
@@ -37,8 +38,7 @@ def _paths(raw_dir: str | Path) -> dict[str, str]:
     missing = [str(p) for p in paths.values() if not p.exists()]
     if missing:
         raise FileNotFoundError(
-            "Missing raw files:\n  " + "\n  ".join(missing)
-            + "\nRun `python scripts/download_data.py` first."
+            "Missing raw files:\n  " + "\n  ".join(missing) + "\nRun `python scripts/download_data.py` first."
         )
     return {k: p.as_posix() for k, p in paths.items()}
 
@@ -49,14 +49,13 @@ def connect(raw_dir: str | Path, memory_limit: str = "4GB") -> duckdb.DuckDBPyCo
     con = duckdb.connect()
     con.execute(f"SET memory_limit = '{memory_limit}'")
     for name, path in p.items():
-        con.execute(
-            f"CREATE OR REPLACE VIEW {name} AS SELECT * FROM read_csv_auto('{path}', header = true)"
-        )
+        con.execute(f"CREATE OR REPLACE VIEW {name} AS SELECT * FROM read_csv_auto('{path}', header = true)")
     return con
 
 
 def data_quality_report(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
     """Row counts and known data-quality problems, for the EDA section."""
+    logged = "(SELECT DISTINCT msno FROM logs) l"
     checks = {
         "train: users": "SELECT COUNT(*) FROM train",
         "train: churn rate": "SELECT AVG(is_churn) FROM train",
@@ -71,11 +70,13 @@ def data_quality_report(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
         "txn: expire < transaction": "SELECT COUNT(*) FROM txn WHERE membership_expire_date < transaction_date",
         "members: rows": "SELECT COUNT(*) FROM members",
         "members: bd = 0 (age not provided)": "SELECT COUNT(*) FROM members WHERE bd = 0",
-        f"members: bd invalid (non-zero, outside {VALID_AGE})": f"SELECT COUNT(*) FROM members WHERE bd <> 0 AND bd NOT BETWEEN {VALID_AGE[0]} AND {VALID_AGE[1]}",
+        f"members: bd invalid (non-zero, outside {VALID_AGE})": (
+            f"SELECT COUNT(*) FROM members WHERE bd <> 0 AND bd NOT BETWEEN {VALID_AGE[0]} AND {VALID_AGE[1]}"
+        ),
         "members: gender missing": "SELECT COUNT(*) FROM members WHERE gender IS NULL",
-        "train users without logs": "SELECT COUNT(*) FROM train t ANTI JOIN (SELECT DISTINCT msno FROM logs) l USING (msno)",
-        "churn rate: users WITH logs": "SELECT AVG(is_churn) FROM train t SEMI JOIN (SELECT DISTINCT msno FROM logs) l USING (msno)",
-        "churn rate: users WITHOUT logs": "SELECT AVG(is_churn) FROM train t ANTI JOIN (SELECT DISTINCT msno FROM logs) l USING (msno)",
+        "train users without logs": f"SELECT COUNT(*) FROM train t ANTI JOIN {logged} USING (msno)",
+        "churn rate: users WITH logs": f"SELECT AVG(is_churn) FROM train t SEMI JOIN {logged} USING (msno)",
+        "churn rate: users WITHOUT logs": f"SELECT AVG(is_churn) FROM train t ANTI JOIN {logged} USING (msno)",
         "train users without member row": "SELECT COUNT(*) FROM train t ANTI JOIN members m USING (msno)",
     }
     rows = [(name, con.execute(sql).fetchone()[0]) for name, sql in checks.items()]
@@ -89,10 +90,7 @@ def build_features(
     require_logs: bool = True,
 ) -> pd.DataFrame:
     """Return the per-user feature table (one row per msno, label `is_churn`)."""
-    sample_clause = (
-        f"USING SAMPLE reservoir({int(sample_users)} ROWS) REPEATABLE ({int(seed)})"
-        if sample_users else ""
-    )
+    sample_clause = f"USING SAMPLE reservoir({int(sample_users)} ROWS) REPEATABLE ({int(seed)})" if sample_users else ""
     join_logs = "INNER JOIN" if require_logs else "LEFT JOIN"
 
     sql = f"""
@@ -179,13 +177,31 @@ def build_features(
 
 # Column groups used later in the notebook
 LISTENING_FEATURES = [
-    "days_active", "active_ratio", "mean_daily_secs", "std_daily_secs", "max_daily_secs",
-    "mean_daily_plays", "max_daily_plays", "cv_daily_plays", "skip_ratio",
-    "completion_ratio", "unique_ratio", "secs_per_play", "n_heavy_days", "n_bad_secs_days",
+    "days_active",
+    "active_ratio",
+    "mean_daily_secs",
+    "std_daily_secs",
+    "max_daily_secs",
+    "mean_daily_plays",
+    "max_daily_plays",
+    "cv_daily_plays",
+    "skip_ratio",
+    "completion_ratio",
+    "unique_ratio",
+    "secs_per_play",
+    "n_heavy_days",
+    "n_bad_secs_days",
 ]
 PAYMENT_FEATURES = [
-    "n_transactions", "n_cancels", "mean_paid_ratio", "n_free_txn", "n_payment_methods",
-    "n_expire_before_txn", "last_plan_days", "last_auto_renew", "has_txn",
+    "n_transactions",
+    "n_cancels",
+    "mean_paid_ratio",
+    "n_free_txn",
+    "n_payment_methods",
+    "n_expire_before_txn",
+    "last_plan_days",
+    "last_auto_renew",
+    "has_txn",
 ]
 PROFILE_NUMERIC = ["age", "age_missing", "age_invalid", "tenure_days", "has_member"]
 PROFILE_CATEGORICAL = ["city", "registered_via", "gender"]

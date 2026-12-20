@@ -1,0 +1,95 @@
+"""Preprocessing and splits: no leakage, no label in the inputs, correct split sizes."""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from src import features as F
+from src import preprocess as P
+
+
+@pytest.fixture(scope="module")
+def df(features_df: pd.DataFrame) -> pd.DataFrame:
+    return P.clean_categoricals(features_df)
+
+
+@pytest.fixture(scope="module")
+def splits(df: pd.DataFrame):
+    return P.make_splits(df, seed=42)
+
+
+def test_every_column_is_assigned_once():
+    cols = P.LOG_COLS + P.LIN_COLS + P.CAT_COLS
+    assert len(cols) == len(set(cols))
+    assert set(cols) == set(F.LISTENING_FEATURES + F.PAYMENT_FEATURES + F.PROFILE_NUMERIC + F.PROFILE_CATEGORICAL)
+
+
+def test_label_and_id_are_not_inputs():
+    cols = P.LOG_COLS + P.LIN_COLS + P.CAT_COLS
+    assert F.LABEL not in cols and "msno" not in cols
+
+
+def test_clean_categoricals_returns_copy_with_strings(features_df: pd.DataFrame):
+    out = P.clean_categoricals(features_df)
+    assert out is not features_df
+    for c in P.CAT_COLS:
+        assert out[c].map(type).eq(str).all()
+        assert not out[c].isna().any()
+    assert features_df["gender"].isna().any()  # original untouched
+
+
+def test_splits_are_disjoint_and_complete(df: pd.DataFrame, splits):
+    tr, va, te = splits
+    assert not (set(tr) & set(va) or set(tr) & set(te) or set(va) & set(te))
+    assert len(tr) + len(va) + len(te) == len(df)
+    assert abs(len(tr) / len(df) - 0.6) < 0.01
+
+
+def test_splits_are_stratified(df: pd.DataFrame, splits):
+    rates = [df.loc[i, F.LABEL].mean() for i in splits]
+    assert max(rates) - min(rates) < 0.02
+
+
+def test_splits_are_reproducible(df: pd.DataFrame, splits):
+    again = P.make_splits(df, seed=42)
+    assert all(a.equals(b) for a, b in zip(splits, again, strict=True))
+
+
+def test_eval_downsampling_changes_only_val_and_test(df: pd.DataFrame, splits):
+    tr, va, te = P.make_splits(df, seed=42, eval_churn_rate=0.03)
+    assert tr.equals(splits[0])
+    for idx in (va, te):
+        assert df.loc[idx, F.LABEL].mean() == pytest.approx(0.03, abs=0.01)
+
+
+def test_preprocessor_output_is_finite(df: pd.DataFrame, splits):
+    pre = P.build_preprocessor()
+    X = pre.fit_transform(df.loc[splits[0]])
+    assert np.isfinite(X).all()
+    assert X.shape[1] == len(pre.get_feature_names_out())
+
+
+def test_preprocessor_is_fitted_on_train_only(df: pd.DataFrame, splits):
+    """Changing validation/test rows must not change the transform learned from train."""
+    tr, va, _ = splits
+    pre_a = P.build_preprocessor().fit(df.loc[tr])
+    shifted = df.copy()
+    shifted.loc[va, "mean_daily_secs"] = 1e9
+    pre_b = P.build_preprocessor().fit(shifted.loc[tr])
+    np.testing.assert_allclose(pre_a.transform(df.loc[va]), pre_b.transform(df.loc[va]))
+
+
+def test_robust_scaling_centres_train_medians(df: pd.DataFrame, splits):
+    pre = P.build_preprocessor().fit(df.loc[splits[0]])
+    X = pre.transform(df.loc[splits[0]])
+    names = list(pre.get_feature_names_out())
+    i = names.index("lin__skip_ratio")
+    assert np.median(X[:, i]) == pytest.approx(0, abs=1e-9)
+
+
+def test_unseen_category_does_not_crash(df: pd.DataFrame, splits):
+    pre = P.build_preprocessor().fit(df.loc[splits[0]])
+    new = df.loc[splits[1]].head(3).assign(city="never-seen-city")
+    assert np.isfinite(pre.transform(new)).all()

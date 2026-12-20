@@ -10,6 +10,7 @@ Before running:
 Usage:
   python scripts/download_data.py
 """
+
 from __future__ import annotations
 
 import csv
@@ -45,6 +46,7 @@ def extract(path: Path) -> None:
             extract(inner)
     elif path.suffix == ".7z":
         import py7zr
+
         with py7zr.SevenZipFile(path) as z:
             z.extractall(RAW)
         path.unlink()

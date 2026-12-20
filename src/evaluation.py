@@ -2,6 +2,7 @@
 
 Convention: a HIGHER score means MORE anomalous.
 """
+
 from __future__ import annotations
 
 import time
@@ -43,7 +44,7 @@ def threshold_top_frac(scores, frac: float) -> np.ndarray:
     scores = np.asarray(scores)
     k = max(1, int(round(len(scores) * frac)))
     y_pred = np.zeros(len(scores), dtype=int)
-    y_pred[np.argsort(-scores)[:k]] = 1          # exactly k users flagged, ties broken by order
+    y_pred[np.argsort(-scores)[:k]] = 1  # exactly k users flagged, ties broken by order
     return y_pred
 
 
@@ -83,7 +84,8 @@ def plot_roc_pr(results: dict[str, np.ndarray], y_true, figsize=(12, 5)):
     ax2.axhline(base, color="k", ls="--", lw=1, label=f"baseline ({base:.3f})")
     ax1.set(xlabel="False positive rate", ylabel="True positive rate", title="ROC")
     ax2.set(xlabel="Recall", ylabel="Precision", title="Precision-Recall")
-    ax1.legend(fontsize=8); ax2.legend(fontsize=8)
+    ax1.legend(fontsize=8)
+    ax2.legend(fontsize=8)
     fig.tight_layout()
     return fig
 

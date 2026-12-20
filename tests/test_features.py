@@ -1,0 +1,76 @@
+"""Feature table: shape, ranges and the data-quality rules described in the report."""
+
+from __future__ import annotations
+
+import pandas as pd
+import pytest
+
+from src import features as F
+
+
+def test_missing_files_raise_clear_error(tmp_path):
+    with pytest.raises(FileNotFoundError, match="download_data.py"):
+        F.connect(tmp_path)
+
+
+def test_one_row_per_user(features_df: pd.DataFrame):
+    assert features_df["msno"].is_unique
+    assert len(features_df) > 0
+
+
+def test_all_feature_groups_present(features_df: pd.DataFrame):
+    expected = F.LISTENING_FEATURES + F.PAYMENT_FEATURES + F.PROFILE_NUMERIC + F.PROFILE_CATEGORICAL + [F.LABEL]
+    assert not set(expected) - set(features_df.columns)
+
+
+def test_users_without_logs_are_excluded(con, features_df: pd.DataFrame):
+    with_logs = con.execute("SELECT COUNT(DISTINCT msno) FROM logs SEMI JOIN train USING (msno)").fetchone()[0]
+    assert len(features_df) == with_logs
+
+
+@pytest.mark.parametrize("col", ["skip_ratio", "completion_ratio", "active_ratio"])
+def test_ratios_between_0_and_1(features_df: pd.DataFrame, col: str):
+    s = features_df[col].dropna()
+    assert s.between(0, 1).all()
+
+
+def test_seconds_are_clipped_to_one_day(features_df: pd.DataFrame):
+    assert features_df["max_daily_secs"].between(0, F.SECONDS_PER_DAY).all()
+
+
+def test_corrupt_seconds_are_counted(con, features_df: pd.DataFrame):
+    """Every log row with total_secs outside [0, 86400] is counted once in n_bad_secs_days."""
+    n_bad = con.execute(
+        f"SELECT COUNT(*) FROM logs SEMI JOIN train USING (msno) "
+        f"WHERE total_secs < 0 OR total_secs > {F.SECONDS_PER_DAY}"
+    ).fetchone()[0]
+    assert n_bad >= 20  # the sample has 20 rows with total_secs = -9.2e15, plus bot days above 24 h
+    assert features_df["n_bad_secs_days"].sum() == n_bad
+
+
+def test_age_rules(con, features_df: pd.DataFrame):
+    m = (
+        con.execute("SELECT msno, bd FROM members")
+        .df()
+        .merge(features_df[["msno", "age", "age_missing", "age_invalid"]], on="msno")
+    )
+    zero, bad, ok = m[m.bd == 0], m[(m.bd != 0) & ~m.bd.between(*F.VALID_AGE)], m[m.bd.between(*F.VALID_AGE)]
+    assert len(zero) and len(bad) and len(ok)
+    assert zero.age.isna().all() and (zero.age_missing == 1).all() and (zero.age_invalid == 0).all()
+    assert bad.age.isna().all() and (bad.age_invalid == 1).all()
+    assert (ok.age == ok.bd).all() and (ok.age_invalid == 0).all()
+
+
+def test_label_is_binary(features_df: pd.DataFrame):
+    assert set(features_df[F.LABEL].unique()) <= {0, 1}
+
+
+def test_sampling_is_repeatable(con):
+    a = F.build_features(con, sample_users=200, seed=1)["msno"].tolist()
+    b = F.build_features(con, sample_users=200, seed=1)["msno"].tolist()
+    assert a == b and len(a) <= 200
+
+
+def test_data_quality_report_has_checks(con):
+    dq = F.data_quality_report(con)
+    assert list(dq.columns) == ["check", "value"] and len(dq) >= 15
