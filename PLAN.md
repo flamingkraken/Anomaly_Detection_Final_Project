@@ -27,8 +27,8 @@ text comes from the run, and the guideline items the stage covers are ticked in 
 
 | Stage | Dates | Scope | Status |
 |---|---|---|---|
-| 1. EDA & preprocessing | 20–23.12 | data description, data-quality checks, missing values, scaling, first plots, train/val/test split | final Kaggle run, then PR |
-| 2. Traditional & model-based | 27–31.12 | `src/detectors.py` with one `fit`/`score` interface: MAD z-score, LOF, DBSCAN (eps from k-distance, core/border/noise map), Isolation Forest, GMM (BIC), One-Class SVM (subsample, runtime); grid search on validation; theory + plot + takeaway for each; decide the main feature set (recommended: listening + profile, payments only in the ablation) | |
+| 1. EDA & preprocessing | 20–23.12 | data description, data-quality checks, missing values, scaling, first plots, train/val/test split | done (Kaggle run `312a12e`), in PR #1 |
+| 2. Traditional & model-based | 27–31.12 | `src/detectors.py` with one `fit`/`score` interface: MAD z-score, LOF, DBSCAN (eps from k-distance, core/border/noise map), Isolation Forest, GMM (BIC), One-Class SVM (subsample, runtime); grid search on validation; theory + plot + takeaway for each; main feature set = all features (chosen on validation), every method also refitted on listening + profile only | done on branch `part1-eda-preprocessing` (Kaggle run `db735c9`), in PR #1 |
 | 3. Dim. reduction, DL & 4th method | 3–8.1 | PCA reconstruction error (90% variance), autoencoder (bottleneck/layers/epochs, loss curve), **Deep SVDD** as the additional method not in the tutorial code, explained in depth; Kaggle GPU. HW10 due 4.1 | |
 | 4. Comparison, characterisation, bonus | 8–11.1 | summary table (ROC-AUC, PR-AUC, precision@k, Accuracy, Precision, Recall, F1, Silhouette, runtime), ROC/PR, confusion matrices, method agreement, t-SNE with anomalies; K-means on the top 1% to name anomaly types and their churn rate; bonus: injected synthetic anomalies with ground truth, scalability (log-log runtime), feature-group ablation | |
 | 5. Report | 11–15.1 | English, structured as the guidelines (background, data, EDA & preprocessing, methods, results & comparison, conclusions); every explanation in the report; figures from `figures/`, numbers from the executed notebook | |
@@ -38,3 +38,8 @@ text comes from the run, and the guideline items the stage covers are ticked in 
 **Key finding from stage 1 that shapes the rest:** churn is mainly a payment phenomenon (auto-renew on for 46% of
 churners vs 92% of renewers), while listening behaviour is almost the same for both. Churn is therefore a weak proxy
 for behavioural anomalies; the evaluation must not rely on churn alone.
+
+**Key findings from stage 2.** On all features, global methods lead (test PR-AUC: Isolation Forest 0.525, robust
+z-score 0.437, GMM 0.319, One-Class SVM 0.257, LOF 0.192, DBSCAN 0.168; random = 0.090). On listening + profile
+features only, every method is near random (PR-AUC 0.11–0.14). DBSCAN finds a single cluster, so the users form one
+continuous cloud. GMM: BIC picks full covariance with K = 15, but one diagonal Gaussian ranks churners better.
