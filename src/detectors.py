@@ -12,6 +12,7 @@ a seeded random subsample of the training split, and the subsample size is repor
 
 from __future__ import annotations
 
+import copy
 import itertools
 import time
 from abc import ABC, abstractmethod
@@ -52,6 +53,10 @@ class Detector(ABC):
     @abstractmethod
     def score(self, X: np.ndarray) -> np.ndarray:
         """Anomaly score per row; higher means more anomalous."""
+
+    def clone(self) -> Detector:
+        """An independent copy with the same hyperparameters; fitting it leaves this detector untouched."""
+        return copy.deepcopy(self)
 
     def fit_score(self, X_fit: np.ndarray, X_score: np.ndarray) -> tuple[np.ndarray, float]:
         """Fit on ``X_fit``, score ``X_score``; returns the scores and the elapsed seconds (fit + score)."""

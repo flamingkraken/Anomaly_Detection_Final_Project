@@ -133,3 +133,11 @@ def test_gmm_bic_curve_prefers_true_number_of_components():
     bic = D.gmm_bic_curve(X, [1, 2, 3], covariance_types=["full"])
     assert len(bic) == 3
     assert bic.loc[bic["BIC"].idxmin(), "n_components"] == 2
+
+
+def test_clone_leaves_the_fitted_detector_untouched(planted):
+    X_train, X_test, _ = planted
+    det = D.IForest(n_estimators=50).fit(X_train)
+    before = det.score(X_test)
+    det.clone().fit(X_train[:, :3])  # refit a copy on other columns
+    np.testing.assert_allclose(det.score(X_test), before)
