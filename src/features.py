@@ -334,6 +334,8 @@ def build_features(
     ORDER BY u.msno
     """
     df = con.execute(sql).df()
+    # Sort in pandas as well: the row order of the DuckDB result differed between two Kaggle machines.
+    df = df.sort_values("msno", kind="stable").reset_index(drop=True)
     floats = df.select_dtypes("floating").columns
     df[floats] = df[floats].round(FLOAT_DECIMALS)
     return df

@@ -140,9 +140,13 @@ def make_splits(
 
     If ``eval_churn_rate`` is set, churners are downsampled in validation and test only, so that churn is a
     rare class there (as in standard anomaly-detection benchmarks). The train split is never changed.
+
+    The split depends only on the users, not on the row order: rows are put in ``msno`` order first (when the column
+    exists). DuckDB returned the same users in a different order on two Kaggle machines, which changed the split.
     """
-    y = df[F.LABEL]
-    idx_train, idx_tmp = train_test_split(df.index, test_size=0.4, stratify=y, random_state=seed)
+    order = df.sort_values("msno", kind="stable").index if "msno" in df.columns else df.index
+    y = df[F.LABEL].loc[order]
+    idx_train, idx_tmp = train_test_split(order, test_size=0.4, stratify=y, random_state=seed)
     idx_val, idx_test = train_test_split(idx_tmp, test_size=0.5, stratify=y.loc[idx_tmp], random_state=seed)
     if eval_churn_rate:
         idx_val = pd.Index(E.downsample_positives(idx_val, y.loc[idx_val], eval_churn_rate, seed))

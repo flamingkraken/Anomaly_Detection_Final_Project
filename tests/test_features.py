@@ -18,6 +18,11 @@ def test_one_row_per_user(features_df: pd.DataFrame):
     assert len(features_df) > 0
 
 
+def test_rows_are_in_user_order_with_a_fresh_index(features_df: pd.DataFrame):
+    assert features_df["msno"].is_monotonic_increasing
+    assert features_df.index.equals(pd.RangeIndex(len(features_df)))
+
+
 def test_all_feature_groups_present(features_df: pd.DataFrame):
     expected = F.LISTENING_FEATURES + F.PAYMENT_FEATURES + F.PROFILE_NUMERIC + F.PROFILE_CATEGORICAL + [F.LABEL]
     assert not set(expected) - set(features_df.columns)

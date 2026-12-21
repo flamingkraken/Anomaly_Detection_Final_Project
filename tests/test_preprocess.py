@@ -59,6 +59,13 @@ def test_splits_are_reproducible(df: pd.DataFrame, splits):
     assert all(a.equals(b) for a, b in zip(splits, again, strict=True))
 
 
+def test_splits_do_not_depend_on_row_order(df: pd.DataFrame, splits):
+    # Same users in another row order with a fresh 0..n index (what a different DuckDB result order looks like).
+    shuffled = df.sample(frac=1.0, random_state=0).reset_index(drop=True)
+    for a, b in zip(splits, P.make_splits(shuffled, seed=42), strict=True):
+        assert set(df.loc[a, "msno"]) == set(shuffled.loc[b, "msno"])
+
+
 def test_eval_downsampling_changes_only_val_and_test(df: pd.DataFrame, splits):
     tr, va, te = P.make_splits(df, seed=42, eval_churn_rate=0.03)
     assert tr.equals(splits[0])
