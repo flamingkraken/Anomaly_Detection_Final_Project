@@ -39,7 +39,7 @@ def by_label(df: pd.DataFrame, cols: list[str] | None = None) -> pd.DataFrame:
     cols = cols or NUMERIC_FEATURES
     g = df.groupby(F.LABEL)[cols].agg(["median", "mean"]).T.unstack()
     g.columns = [f"{stat} (churn={lab})" for lab, stat in g.columns]
-    return g
+    return g.astype(float)  # the transpose leaves object columns, on which .round() does nothing
 
 
 def category_shares(df: pd.DataFrame, top: int = 10) -> dict[str, pd.Series]:

@@ -46,3 +46,11 @@ def test_split_summary(features_df: pd.DataFrame):
     tr, va, te = P.make_splits(df)
     s = eda.split_summary(df, {"train": tr, "validation": va, "test": te})
     assert s["users"].sum() == len(df)
+
+
+def test_by_label_is_numeric_so_it_rounds(features_df):
+    from src import eda
+
+    out = eda.by_label(features_df)
+    assert all(t.kind == "f" for t in out.dtypes)
+    assert (out.round(3) == out.round(3).round(3)).all().all()
