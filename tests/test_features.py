@@ -216,3 +216,21 @@ def test_leakage_report_shape(con):
     assert list(r.index) == [0, 1]
     shares = r.drop(columns="users")
     assert ((shares >= 0) & (shares <= 1)).all().all()
+
+
+def test_leakage_report_counts_users_without_rows_as_zero(tmp_path, sample_dir):
+    """Users with no logs / no pre-March transaction must count as 0 in the shares, not be skipped."""
+    import shutil
+
+    for f in sample_dir.glob("*.csv"):
+        shutil.copy(f, tmp_path / f.name)
+    train = pd.read_csv(tmp_path / "train_v2.csv")
+    extra = pd.DataFrame({"msno": [f"x{i}" for i in range(100)], "is_churn": 0})
+    pd.concat([train, extra]).to_csv(tmp_path / "train_v2.csv", index=False)
+    con = F.connect(tmp_path)
+    r = F.leakage_report(con)
+    con.close()
+    assert r.loc[0, "has March logs"] < 1
+    assert r.loc[0, "anchor in March"] + r.loc[0, "no transaction before March"] <= 1 + 1e-9
+    total = r.loc[0, ["no transaction before March", "anchor in March", "anchor before March", "anchor after March"]]
+    assert total.sum() == pytest.approx(1.0)

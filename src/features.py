@@ -27,6 +27,8 @@ contain the renewal (or its absence) and the listening after the expiry: informa
 
 from __future__ import annotations
 
+import os
+import tempfile
 from pathlib import Path
 
 import duckdb
@@ -73,23 +75,37 @@ def _paths(raw_dir: str | Path) -> dict[str, str]:
     return {k: p.as_posix() for k, p in paths.items()}
 
 
-def connect(raw_dir: str | Path, memory_limit: str = "4GB") -> duckdb.DuckDBPyConnection:
-    """Open DuckDB with one view per raw file, plus ``txn_all`` (v1 history and v2, duplicates removed) when the v1
-    transactions file is present."""
+def connect(raw_dir: str | Path, memory_limit: str | None = None) -> duckdb.DuckDBPyConnection:
+    """Open DuckDB with one view per raw file, plus the table ``txn_all`` (v1 history and v2 transactions of the
+    train users, exact duplicates removed) when the v1 transactions file is present.
+
+    ``memory_limit`` defaults to the ``KKBOX_DUCKDB_MEMORY`` environment variable, else 4GB; DuckDB spills to a
+    temporary directory beyond it.
+    """
     p = _paths(raw_dir)
     con = duckdb.connect()
-    con.execute(f"SET memory_limit = '{memory_limit}'")
+    con.execute(f"SET memory_limit = '{memory_limit or os.environ.get('KKBOX_DUCKDB_MEMORY', '4GB')}'")
+    con.execute("SET preserve_insertion_order = false")  # lets large joins / unions stream instead of buffering
+    con.execute(f"SET temp_directory = '{(Path(tempfile.gettempdir()) / 'kkbox_duckdb').as_posix()}'")
     for name, path in p.items():
         con.execute(f"CREATE OR REPLACE VIEW {name} AS SELECT * FROM read_csv_auto('{path}', header = true)")
     if "txn_hist" in p:
+        # materialised once (the v1 file has 21.5 M rows); only train users are ever needed
         con.execute(
-            f"CREATE OR REPLACE VIEW txn_all AS SELECT {TXN_COLS} FROM txn_hist UNION SELECT {TXN_COLS} FROM txn"
+            f"CREATE OR REPLACE TABLE txn_all AS "
+            f"SELECT {TXN_COLS} FROM txn_hist SEMI JOIN train USING (msno) "
+            f"UNION SELECT {TXN_COLS} FROM txn SEMI JOIN train USING (msno)"
         )
     return con
 
 
 def _has_view(con: duckdb.DuckDBPyConnection, name: str) -> bool:
-    return bool(con.execute("SELECT COUNT(*) FROM duckdb_views() WHERE view_name = ?", [name]).fetchone()[0])
+    """True if a view or table called ``name`` exists."""
+    q = (
+        "SELECT COUNT(*) FROM (SELECT view_name AS n FROM duckdb_views() "
+        "UNION ALL SELECT table_name FROM duckdb_tables())"
+    )
+    return bool(con.execute(q + " WHERE n = ?", [name]).fetchone()[0])
 
 
 # Anchor = expiry date of the user's last transaction before March (same ordering key as the last_* features): the
@@ -127,10 +143,10 @@ def leakage_report(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
            AVG(COALESCE(v2.payment_in_march, 0))                      AS "non-cancel transaction in March",
            AVG(COALESCE(v2.expiry_after_march, 0))                    AS "membership expiring after March",
            AVG((a.anchor IS NULL)::INT)                               AS "no transaction before March",
-           AVG((a.anchor BETWEEN {CUTOFF} AND 20170331)::INT)         AS "anchor in March",
-           AVG((a.anchor < {CUTOFF})::INT)                            AS "anchor before March",
-           AVG((a.anchor > 20170331)::INT)                            AS "anchor after March",
-           AVG((lg.days > 0)::INT)                                    AS "has March logs",
+           AVG(COALESCE((a.anchor BETWEEN {CUTOFF} AND 20170331)::INT, 0)) AS "anchor in March",
+           AVG(COALESCE((a.anchor < {CUTOFF})::INT, 0))               AS "anchor before March",
+           AVG(COALESCE((a.anchor > 20170331)::INT, 0))               AS "anchor after March",
+           AVG(COALESCE((lg.days > 0)::INT, 0))                       AS "has March logs",
            SUM(lg.days_after) / NULLIF(SUM(lg.days), 0)              AS "share of log days on/after anchor"
     FROM train t LEFT JOIN v2 USING (msno) LEFT JOIN a USING (msno) LEFT JOIN lg USING (msno)
     GROUP BY t.is_churn ORDER BY t.is_churn
@@ -182,7 +198,7 @@ def data_quality_report(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
                     f"SELECT COUNT(*) FROM txn v SEMI JOIN txn_hist h USING (msno, transaction_date, "
                     f"membership_expire_date) WHERE v.transaction_date < {CUTOFF}"
                 ),
-                "txn history: rows after removing exact duplicates (v1 + v2 before March)": (
+                "txn history of train users: rows after removing exact duplicates (v1 + v2 before March)": (
                     f"SELECT COUNT(*) FROM txn_all WHERE transaction_date < {CUTOFF}"
                 ),
                 "train users with logs before their anchor": (

@@ -34,16 +34,20 @@ pip install -r requirements.txt      # = pip install -e ".[methods,data,dev]"
 ```
 
 ## Getting the data
-The data is **not** in the repo (the files are several GB; GitHub's limit is 100 MB per file). Each partner downloads it:
+The data is **not** in the repo (the files are several GB, and the competition rules forbid sharing it).
+
+**Main route: run on Kaggle (nothing is downloaded).** The real-data results come from Kaggle kernels in `kaggle/`,
+which attach the competition data (`competition_sources`), clone this repository at a fixed branch and execute the
+notebook there. Only aggregate tables, figures and the executed notebook are written as outputs.
 
 1. On Kaggle, open the [competition rules](https://www.kaggle.com/c/kkbox-churn-prediction-challenge/rules) and accept them.
-2. Kaggle → Settings → API → *Create New Token* → put `kaggle.json` in `~/.kaggle/`
-   (Windows: `C:\Users\<you>\.kaggle\`). Never commit this file.
-3. `python scripts/download_data.py`
+2. Kaggle → Settings → API → create a token (`KAGGLE_API_TOKEN` environment variable or `kaggle.json`; never commit it).
+3. `kaggle kernels push -p kaggle/part3` (change the `id` in `kernel-metadata.json` to your user name first), wait
+   for it to finish, then `kaggle kernels output <user>/kkbox-anomaly-part3 -p <folder>`.
 
-You should end up with `train_v2.csv`, `user_logs_v2.csv`, `transactions_v2.csv`, `members_v3.csv` in `data/raw/`.
-If the Kaggle CLI fails, download those four files manually from the competition's *Data* tab, extract them, and put
-the CSVs in `data/raw/`.
+**Local route (optional, needs ~35 GB of disk).** `python scripts/download_data.py` downloads and extracts
+`train_v2.csv`, `user_logs_v2.csv`, `transactions_v2.csv`, `transactions.csv` (the transaction history to 2017-02-28,
+needed for the leak-free feature window) and `members_v3.csv` into `data/raw/`.
 
 **Data-use terms.** The competition rules (Section 7) allow use for academic research and education, but the data
 must not be shared with anyone who hasn't accepted the rules. So: each partner downloads it with their own Kaggle
@@ -60,6 +64,8 @@ used (default 200k). The per-user feature table is cached in `data/processed/` a
 ## Evaluation protocol
 Unsupervised models are fit on the train split **without labels**. Churn (`is_churn`) is used only to choose
 hyperparameters on the validation split and to report results on the test split (60/20/20, stratified).
+Features use only information from before the outcome: payments dated before 1 March 2017 and listening before the
+expiry of each user's current membership (see the notebook, section 2.1, and `src/features.py`).
 Main metrics: PR-AUC and precision@k, because churners are a minority and retention teams act on the top-k users.
 
 ## Status

@@ -1,4 +1,4 @@
-"""Download and extract the KKBox v2 files from Kaggle into data/raw/.
+"""Download and extract the KKBox files we use (v2 files + v1 transaction history) from Kaggle into data/raw/.
 
 Before running:
   1. pip install -r requirements.txt
@@ -21,7 +21,7 @@ import zipfile
 from pathlib import Path
 
 COMPETITION = "kkbox-churn-prediction-challenge"
-WANTED = ["train_v2", "transactions_v2", "user_logs_v2", "members_v3"]
+WANTED = ["train_v2", "transactions_v2", "transactions.csv", "user_logs_v2", "members_v3"]
 RAW = Path(__file__).resolve().parents[1] / "data" / "raw"
 
 

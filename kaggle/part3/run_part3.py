@@ -89,6 +89,7 @@ def main() -> None:
         KKBOX_FIG_DIR=str(OUT / "figures"),
         KKBOX_PROC_DIR=str(TMP / "processed"),
         MPLBACKEND="Agg",
+        KKBOX_DUCKDB_MEMORY="12GB",  # Kaggle CPU sessions have ~30 GB RAM; DuckDB spills to /tmp beyond this
     )
 
     import nbformat
