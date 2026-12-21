@@ -287,3 +287,49 @@ def fit_time_curve(
 def loglog_slope(sizes: np.ndarray, seconds: np.ndarray) -> float:
     """Least-squares slope of log(seconds) on log(size): the exponent b in time ~ n^b over the whole range."""
     return float(np.polyfit(np.log(np.asarray(sizes, float)), np.log(np.asarray(seconds, float)), 1)[0])
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Interpretable "anomaly signs": fixed, readable rules on the raw features, used only to DESCRIBE flagged users
+# ----------------------------------------------------------------------------------------------------------------------
+
+SIGNS: dict[str, Callable[[pd.DataFrame], pd.Series]] = {
+    "corrupt day (> 24 h logged)": lambda d: d["n_bad_secs_days"] > 0,
+    "heavy day (> 20 h)": lambda d: d["n_heavy_days"] > 0,
+    "very low activity (< 10 min a day)": lambda d: d["mean_daily_secs"] < 600,
+    "very regular (CV of daily plays < 0.2, >= 5 days)": lambda d: (
+        (d["cv_daily_plays"] < 0.2) & (d["days_active"] >= 5)
+    ),
+    "heavy skipper (skip ratio > 0.5)": lambda d: d["skip_ratio"] > 0.5,
+    "looping (unique-song ratio < 0.3)": lambda d: d["unique_ratio"] < 0.3,
+    "few transactions (<= 3)": lambda d: d["n_transactions"] <= 3,
+    "long last plan (> 30 days)": lambda d: d["last_plan_days"] > 30,
+    "auto-renew off": lambda d: d["last_auto_renew"] == 0,
+    "cancellation": lambda d: d["n_cancels"] > 0,
+    "free transaction": lambda d: d["n_free_txn"] > 0,
+    "paid below list price": lambda d: d["mean_paid_ratio"] < 1,
+    ">= 3 payment methods": lambda d: d["n_payment_methods"] >= 3,
+    "expiry before transaction": lambda d: d["n_expire_before_txn"] > 0,
+    "invalid age": lambda d: d["age_invalid"] == 1,
+}
+
+
+def anomaly_signs(raw: pd.DataFrame) -> pd.DataFrame:
+    """One boolean column per rule in ``SIGNS`` (missing values count as False)."""
+    return pd.DataFrame({name: rule(raw).fillna(False).astype(bool) for name, rule in SIGNS.items()}, index=raw.index)
+
+
+def sign_lift(signs: pd.DataFrame, flagged: np.ndarray, clusters: np.ndarray | None = None) -> pd.DataFrame:
+    """Share of users showing each sign among non-flagged and flagged users (and per cluster), and the lift.
+
+    lift = share among flagged / share among non-flagged; rows are sorted by lift. A sign with a high lift is what the
+    detectors picked up; it is a description of the flagged group, not a rule they used.
+    """
+    flagged = np.asarray(flagged, dtype=bool)
+    out = pd.DataFrame({"not flagged": signs.loc[~flagged].mean(), "flagged": signs.loc[flagged].mean()})
+    if clusters is not None:
+        sub = signs.loc[flagged]
+        for c in np.unique(clusters):
+            out[f"cluster {c}"] = sub.loc[np.asarray(clusters) == c].mean()
+    out["lift"] = out["flagged"] / out["not flagged"].replace(0, np.nan)
+    return out.sort_values("lift", ascending=False)

@@ -113,3 +113,15 @@ def test_anchors_one_row_per_train_user(con):
     n_train = con.execute("SELECT COUNT(*) FROM train").fetchone()[0]
     assert len(a) == n_train and a["msno"].is_unique
     assert a["anchor"].dropna().between(20000101, 20991231).all()
+
+
+def test_anomaly_signs_and_lift(features_df: pd.DataFrame):
+    signs = A.anomaly_signs(features_df)
+    assert list(signs.columns) == list(A.SIGNS) and signs.dtypes.eq(bool).all()
+    flagged = (features_df["skip_ratio"] > 0.5).to_numpy()
+    if not flagged.any() or flagged.all():
+        pytest.skip("synthetic sample has no heavy skipper split")
+    lift = A.sign_lift(signs, flagged, clusters=np.zeros(flagged.sum(), int))
+    assert lift.loc["heavy skipper (skip ratio > 0.5)", "flagged"] == 1
+    assert lift.loc["heavy skipper (skip ratio > 0.5)", "not flagged"] == 0
+    assert {"not flagged", "flagged", "cluster 0", "lift"} <= set(lift.columns)

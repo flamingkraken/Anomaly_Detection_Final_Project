@@ -89,6 +89,10 @@ def main() -> None:
         KKBOX_PROC_DIR=str(TMP / "processed"),
         MPLBACKEND="Agg",
         KKBOX_DUCKDB_MEMORY="12GB",  # Kaggle CPU sessions have ~30 GB RAM; DuckDB spills to /tmp beyond this
+        # Same floating-point code path on every Kaggle CPU, so the neural networks give the same numbers on every
+        # machine: MKL in its compatible mode and PyTorch's default (non-AVX) kernels.
+        MKL_CBWR="COMPATIBLE",
+        ATEN_CPU_CAPABILITY="default",
     )
 
     import nbformat
@@ -158,6 +162,7 @@ parts.append(f"late-anchor test users: {{int(late.sum())}} ({{late.mean():.4f}})
 add("K-means silhouette on flagged users", ks)
 add("Cluster profile", profile.T)
 add("Distinctive features", distinct)
+add("Anomaly signs (lift)", lift, fmt=".3f")
 add("Injected: ROC-AUC", inj_auc, fmt=".3f")
 add("Injected: caught", inj_caught, fmt=".3f")
 add("Scalability", timing)
