@@ -139,16 +139,16 @@ def main() -> None:
         "By churn class: how much of the v2 window is after the label's anchor",
         """
         SELECT is_churn, COUNT(*) users,
-               AVG((n_v2 > 0)::INT) any_v2_txn,
-               AVG((n_v2_march > 0)::INT) any_txn_in_march,
+               AVG(COALESCE((n_v2 > 0)::INT, 0)) any_v2_txn,
+               AVG(COALESCE((n_v2_march > 0)::INT, 0)) any_txn_in_march,
                AVG(COALESCE(any_exp_april, 0)) any_expiry_after_march,
                AVG((anchor IS NULL)::INT) no_pre_march_txn,
                AVG((anchor BETWEEN 20170301 AND 20170331)::INT) anchor_in_march,
                AVG((anchor < 20170301)::INT) anchor_before_march,
                AVG((anchor > 20170331)::INT) anchor_after_march,
                AVG(COALESCE(renew_after_anchor, 0)) renewal_txn_in_march,
-               AVG((n_cancel_march > 0)::INT) cancel_in_march,
-               AVG((n_log_days > 0)::INT) has_logs,
+               AVG(COALESCE((n_cancel_march > 0)::INT, 0)) cancel_in_march,
+               AVG(COALESCE((n_log_days > 0)::INT, 0)) has_logs,
                AVG(n_log_days_after_anchor / NULLIF(n_log_days, 0)) share_log_days_on_or_after_anchor
         FROM u GROUP BY is_churn ORDER BY is_churn
     """,

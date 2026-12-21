@@ -94,3 +94,24 @@ def test_training_restores_thread_setting(planted):
     before = torch.get_num_threads()
     deep.Autoencoder(bottleneck=LATENT, hidden=(16,), epochs=2, batch_size=64).fit(X_train)
     assert torch.get_num_threads() == before
+
+
+def test_min_delta_stops_earlier_and_keeps_best_weights(planted):
+    X_train, X_test, _ = planted
+    strict = deep.Autoencoder(bottleneck=LATENT, hidden=(16,), epochs=60, batch_size=64, patience=3, min_delta=0.0)
+    smooth = deep.Autoencoder(bottleneck=LATENT, hidden=(16,), epochs=60, batch_size=64, patience=3, min_delta=0.05)
+    n_strict, n_smooth = len(strict.fit(X_train).history_), len(smooth.fit(X_train).history_)
+    assert n_smooth <= n_strict
+    # the kept weights are those of the epoch with the lowest held-out loss
+    best = min(h["holdout_loss"] for h in smooth.history_)
+    _, X_hold = deep._split_holdout(X_train, smooth.holdout, smooth.random_state)
+    assert smooth.score(X_hold.numpy()).mean() == pytest.approx(best, rel=1e-9)
+
+
+def test_deep_svdd_collapse_stats(planted):
+    X_train, X_test, _ = planted
+    m = deep.DeepSVDD(rep_dim=8, hidden=(16,), pretrain_epochs=5, **FAST).fit(X_train)
+    st = m.collapse_stats(X_test)
+    assert st["||c||"] >= 0.1 * np.sqrt(8) - 1e-9  # every |c_j| >= eps = 0.1
+    assert st["mean ||phi(x) - c||"] > 0 and st["mean std of phi(x) per dim"] > 0
+    assert st["distance / ||c||"] == pytest.approx(st["mean ||phi(x) - c||"] / st["||c||"])

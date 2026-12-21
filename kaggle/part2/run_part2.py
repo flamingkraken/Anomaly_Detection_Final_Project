@@ -26,7 +26,7 @@ TMP = Path("/tmp/kkbox")  # outside /kaggle/working, so the competition data is 
 CODE = TMP / "code"
 RAW = TMP / "raw"
 OUT = WORK / "outputs"
-WANTED = ["train_v2", "user_logs_v2", "transactions_v2", "members_v3"]
+WANTED = ["train_v2", "user_logs_v2", "transactions_v2", "transactions", "members_v3"]
 END_OF_PART = "## 8. Method 3"  # first Markdown cell after Part 2
 
 

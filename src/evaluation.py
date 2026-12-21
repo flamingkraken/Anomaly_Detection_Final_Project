@@ -142,6 +142,38 @@ def downsample_positives(index, y, rate: float, seed: int = 42):
     return np.sort(np.concatenate([neg, keep]))
 
 
-def results_table(rows: list[dict]) -> pd.DataFrame:
-    """Rows from ``evaluate`` as a table indexed by method."""
+def baseline_rows(y_true, flag_frac: float) -> list[dict]:
+    """Reference rows for the results tables: a random ranking (expected values) and "nobody churns".
+
+    For a random ranking every metric has a closed form: ROC-AUC 0.5, PR-AUC, precision@k and the precision of the
+    flagged set all equal the churn rate p, recall of the top fraction f equals f, and accuracy is
+    f*p + (1 - f)*(1 - p). Predicting "no churn" for everyone gives accuracy 1 - p and nothing else.
+    """
+    y = np.asarray(y_true)
+    p, f = float(y.mean()), flag_frac
+    prec, rec = p, f
+    random = {
+        "method": "Baseline: random ranking (expected)",
+        "ROC-AUC": 0.5,
+        "PR-AUC": p,
+        "precision@1%": p,
+        "precision@5%": p,
+        "recall@5%": 0.05,
+        f"accuracy (top {f:.0%})": f * p + (1 - f) * (1 - p),
+        f"precision (top {f:.0%})": prec,
+        f"recall (top {f:.0%})": rec,
+        f"F1 (top {f:.0%})": 2 * prec * rec / (prec + rec),
+        "runtime_s": None,
+    }
+    nobody = {k: (np.nan if k not in ("method", "runtime_s") else None) for k in random}
+    nobody.update({"method": "Baseline: predict 'no churn' for all", f"accuracy (top {f:.0%})": 1 - p})
+    nobody[f"precision (top {f:.0%})"] = nobody[f"recall (top {f:.0%})"] = 0.0
+    return [random, nobody]
+
+
+def results_table(rows: list[dict], y_true=None, flag_frac: float | None = None) -> pd.DataFrame:
+    """Rows from ``evaluate`` as a table indexed by method; with ``y_true`` and ``flag_frac`` the two baseline rows
+    (``baseline_rows``) are appended for reference."""
+    if y_true is not None and flag_frac is not None:
+        rows = [*rows, *baseline_rows(y_true, flag_frac)]
     return pd.DataFrame(rows).set_index("method").round(4)

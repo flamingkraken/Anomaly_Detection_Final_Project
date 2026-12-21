@@ -23,9 +23,17 @@ def test_all_feature_groups_present(features_df: pd.DataFrame):
     assert not set(expected) - set(features_df.columns)
 
 
-def test_users_without_logs_are_excluded(con, features_df: pd.DataFrame):
+def test_users_without_logs_are_excluded(con):
     with_logs = con.execute("SELECT COUNT(DISTINCT msno) FROM logs SEMI JOIN train USING (msno)").fetchone()[0]
-    assert len(features_df) == with_logs
+    assert len(F.build_features(con, window="v2")) == with_logs
+
+
+def test_users_without_logs_before_their_anchor_are_excluded(con, features_df: pd.DataFrame):
+    n = con.execute(
+        f"SELECT COUNT(DISTINCT l.msno) FROM logs l SEMI JOIN train USING (msno) "
+        f"JOIN ({F.ANCHOR_SQL}) a USING (msno) WHERE l.date < LEAST(a.anchor, 20170401)"
+    ).fetchone()[0]
+    assert len(features_df) == n
 
 
 @pytest.mark.parametrize("col", ["skip_ratio", "completion_ratio", "active_ratio"])
@@ -38,8 +46,9 @@ def test_seconds_are_clipped_to_one_day(features_df: pd.DataFrame):
     assert features_df["max_daily_secs"].between(0, F.SECONDS_PER_DAY).all()
 
 
-def test_corrupt_seconds_are_counted(con, features_df: pd.DataFrame):
-    """Every log row with total_secs outside [0, 86400] is counted once in n_bad_secs_days."""
+def test_corrupt_seconds_are_counted(con):
+    """Every log row with total_secs outside [0, 86400] is counted once in n_bad_secs_days (whole v2 window)."""
+    features_df = F.build_features(con, window="v2")
     n_bad = con.execute(
         f"SELECT COUNT(*) FROM logs SEMI JOIN train USING (msno) "
         f"WHERE total_secs < 0 OR total_secs > {F.SECONDS_PER_DAY}"
@@ -127,7 +136,7 @@ def test_last_transaction_ties_are_resolved_from_one_row(tmp_path, sample_dir):
     for order in ([0, 1, 2], [1, 0, 2], [2, 1, 0]):
         pd.concat([rows.iloc[order], txn]).to_csv(tmp_path / "transactions_v2.csv", index=False)
         con = F.connect(tmp_path)
-        r = F.build_features(con, require_logs=False).set_index("msno").loc[user]
+        r = F.build_features(con, require_logs=False, window="v2").set_index("msno").loc[user]
         con.close()
         assert (r["last_plan_days"], r["last_auto_renew"]) == (90, 0)  # the cancellation row, never a mix
 
@@ -135,3 +144,75 @@ def test_last_transaction_ties_are_resolved_from_one_row(tmp_path, sample_dir):
 def test_build_features_is_reproducible(con):
     a, b = F.build_features(con), F.build_features(con)
     pd.testing.assert_frame_equal(a, b)
+
+
+def test_pre_expiry_window_uses_only_rows_before_the_outcome(tmp_path, sample_dir):
+    """Leak-free window: a renewal in March and listening after the anchor must not change any feature."""
+    import shutil
+
+    for f in sample_dir.glob("*.csv"):
+        shutil.copy(f, tmp_path / f.name)
+    con = F.connect(tmp_path)
+    before = F.build_features(con).set_index("msno")
+    anchors = con.execute(F.ANCHOR_SQL).df().set_index("msno")["anchor"]
+    con.close()
+    user = before.index[0]
+    anchor = int(anchors.loc[user])
+    assert 20170301 < anchor <= 20170331
+    # add (a) a March renewal and (b) a heavy listening day on the anchor date for that user
+    txn = pd.read_csv(tmp_path / "transactions_v2.csv")
+    extra = txn.iloc[[0]].assign(msno=user, transaction_date=20170331, membership_expire_date=20170430, is_cancel=0)
+    pd.concat([txn, extra]).to_csv(tmp_path / "transactions_v2.csv", index=False)
+    logs = pd.read_csv(tmp_path / "user_logs_v2.csv")
+    day = logs.iloc[[0]].assign(msno=user, date=anchor, num_100=999, total_secs=80_000.0)
+    pd.concat([logs, day]).to_csv(tmp_path / "user_logs_v2.csv", index=False)
+    con = F.connect(tmp_path)
+    after = F.build_features(con).set_index("msno")
+    leaky = F.build_features(con, window="v2").set_index("msno")
+    con.close()
+    pd.testing.assert_series_equal(before.loc[user], after.loc[user])
+    assert leaky.loc[user, "max_daily_plays"] >= 999  # the v2 window does see the post-anchor day
+
+
+def test_pre_expiry_payment_features_come_from_pre_march_history(con, features_df: pd.DataFrame):
+    n = (
+        con.execute("SELECT msno, COUNT(*) AS n FROM txn_all WHERE transaction_date < 20170301 GROUP BY msno")
+        .df()
+        .set_index("msno")["n"]
+    )
+    got = features_df.set_index("msno")["n_transactions"].dropna()
+    assert (got == n.reindex(got.index)).all()
+
+
+def test_active_ratio_uses_the_observed_window(features_df: pd.DataFrame):
+    assert (features_df["observed_days"].between(1, 31)).all()
+    assert (features_df["days_active"] <= features_df["observed_days"]).all()
+    expected = (features_df["days_active"] / features_df["observed_days"]).round(F.FLOAT_DECIMALS)
+    assert (features_df["active_ratio"] - expected).abs().max() < 1e-6
+
+
+def test_window_argument_is_validated(con):
+    with pytest.raises(ValueError, match="window"):
+        F.build_features(con, window="march")
+
+
+def test_pre_expiry_needs_the_transaction_history(tmp_path, sample_dir):
+    import shutil
+
+    for f in sample_dir.glob("*.csv"):
+        if f.name != "transactions.csv":
+            shutil.copy(f, tmp_path / f.name)
+    con = F.connect(tmp_path)
+    with pytest.raises(FileNotFoundError, match="transactions.csv"):
+        F.build_features(con)
+    with pytest.raises(FileNotFoundError, match="transactions.csv"):
+        F.leakage_report(con)
+    assert len(F.build_features(con, window="v2")) > 0
+    con.close()
+
+
+def test_leakage_report_shape(con):
+    r = F.leakage_report(con)
+    assert list(r.index) == [0, 1]
+    shares = r.drop(columns="users")
+    assert ((shares >= 0) & (shares <= 1)).all().all()

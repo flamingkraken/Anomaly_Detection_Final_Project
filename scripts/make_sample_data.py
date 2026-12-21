@@ -18,7 +18,7 @@ OUT = Path(__file__).resolve().parents[1] / "data" / "sample"
 
 
 def main(out: Path = OUT, n_users: int = 3000, seed: int = 0) -> Path:
-    """Write the four synthetic CSVs to ``out`` and return that folder."""
+    """Write the five synthetic CSVs to ``out`` and return that folder."""
     out = Path(out)
     rng = np.random.default_rng(seed)
     out.mkdir(parents=True, exist_ok=True)
@@ -66,6 +66,18 @@ def main(out: Path = OUT, n_users: int = 3000, seed: int = 0) -> Path:
         }
     )
     txn.to_csv(out / "transactions_v2.csv", index=False)
+
+    # v1 history (transactions.csv, up to 2017-02-28): monthly payments from a random start, so that the membership
+    # current at the end of February usually expires in March, as for the real train_v2 users.
+    hist = []
+    for u in msno:
+        day = pd.Timestamp("2015-01-01") + pd.Timedelta(days=int(rng.integers(0, 700)))
+        auto, method = int(rng.random() < 0.8), int(rng.choice([38, 39, 40, 41]))
+        while day < pd.Timestamp("2017-03-01"):
+            expire = day + pd.Timedelta(days=30)
+            hist.append((u, method, 30, 149, 149, auto, int(day.strftime("%Y%m%d")), int(expire.strftime("%Y%m%d")), 0))
+            day = expire - pd.Timedelta(days=int(rng.integers(0, 3)))
+    pd.DataFrame(hist, columns=list(txn.columns)).to_csv(out / "transactions.csv", index=False)
 
     pd.DataFrame(
         {

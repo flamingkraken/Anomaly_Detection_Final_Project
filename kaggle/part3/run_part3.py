@@ -26,7 +26,7 @@ TMP = Path("/tmp/kkbox")  # outside /kaggle/working, so the competition data is 
 CODE = TMP / "code"
 RAW = TMP / "raw"
 OUT = WORK / "outputs"
-WANTED = ["train_v2", "user_logs_v2", "transactions_v2", "members_v3"]
+WANTED = ["train_v2", "user_logs_v2", "transactions_v2", "transactions", "members_v3"]
 END_OF_PART = "## 10. Comparison"  # first Markdown cell after Part 3
 
 
@@ -113,6 +113,12 @@ for nm in ["search_mad", "search_lof", "search_db", "search_if", "search_gmm", "
     add(nm, globals()[nm])
 add("GMM BIC", bic)
 add("DBSCAN best summary", db_summary.to_frame())
+add("DBSCAN at knee vs chosen eps", db_knee_summary)
+parts.append(f"DBSCAN knee eps validation: PR-AUC {{average_precision_score(y_val, s_knee):.4f}}, "
+             f"ROC-AUC {{roc_auc_score(y_val, s_knee):.4f}}\\n")
+parts.append(f"GMM chosen K={{gmm.n_components}} {{gmm.covariance_type}}; BIC choice K={{gmm_bic.n_components}} "
+             f"{{gmm_bic.covariance_type}} test PR-AUC {{average_precision_score(y_test, s_bic):.4f}} "
+             f"ROC-AUC {{roc_auc_score(y_test, s_bic):.4f}}\\n")
 add("MAD: feature with largest |z| among flagged (test)", top_feature[flagged].value_counts().head(15).to_frame())
 add("OC-SVM runtime", svm_runtime)
 add("search_pca", search_pca)
@@ -125,10 +131,23 @@ parts.append("PCA cumulative variance: "
              + ", ".join(f"{{v:.3f}}" for v in np.cumsum(full_pca.explained_variance_ratio_)[:25]) + "\\n")
 add("AE history", hist_ae)
 add("SVDD history", hist_svdd)
+add("SVDD collapse stats (test)", collapse)
+add("AE member histories (epochs, best epoch)", pd.DataFrame(
+    [{{"seed": m.random_state, "epochs": len(m.history_),
+       "best epoch": int(pd.DataFrame(m.history_)["holdout_loss"].idxmin()) + 1}} for m in ae_ens.members_]))
+add("SVDD member histories (epochs)", pd.DataFrame(
+    [{{"seed": m.random_state, "pretrain epochs": len(m.pretrain_history_), "epochs": len(m.history_)}}
+     for m in svdd_ens.members_]))
 add("Seed stability (validation)", stability.groupby("method", sort=False)[["val PR-AUC", "val ROC-AUC"]]
     .agg(["mean", "std", "min", "max"]))
 add("Data-quality report", dq.set_index("check"), fmt=".10g")
+add("Leakage report (by churn class)", leak.T)
+add("Leak ablation (payment only)", leak_ablation)
+add("Leak-free vs leaky (test)", leak_cmp)
+add("Leaky (test, full)", leaky)
 add("Main (test)", part3_main)
+parts.append(f"Feature window: {{FEATURE_WINDOW}}; users {{len(df):,}}; observed days median "
+             f"{{df['observed_days'].median()}}\\n")
 add("Behaviour only (test)", part3_behaviour)
 Path("{OUT / "part3_stats.md"}").write_text("\\n".join(parts))
 """

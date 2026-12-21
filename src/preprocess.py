@@ -19,7 +19,6 @@ from src import features as F
 
 # Heavy-tailed, non-negative counts and durations: log1p before scaling.
 LOG_COLS: list[str] = [
-    "days_active",
     "mean_daily_secs",
     "std_daily_secs",
     "max_daily_secs",
@@ -38,7 +37,7 @@ LOG_COLS: list[str] = [
 ]
 # Kept in the feature table for the EDA, but not used as model inputs (reasons from the Part 1 EDA).
 DROPPED: dict[str, str] = {
-    "active_ratio": "days_active / 31: identical information (Spearman 1.0)",
+    "days_active": "active_ratio x observed days: the ratio is comparable across users whose pre-expiry window differs",
     "has_member": "constant for 99.999% of users",
 }
 LIN_COLS: list[str] = [

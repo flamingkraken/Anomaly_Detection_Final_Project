@@ -48,3 +48,15 @@ def test_silhouette_flagged_is_high_for_separated_outliers():
     s = np.r_[np.zeros(190), np.ones(10)]
     assert E.silhouette_flagged(X, s, 0.05) > 0.8
     assert np.isnan(E.silhouette_flagged(X, s, 0.005, max_rows=20))  # no flagged user in the subsample: undefined
+
+
+def test_baseline_rows_match_a_random_ranking():
+    rng = np.random.default_rng(0)
+    y = (rng.random(200_000) < 0.09).astype(int)
+    rand, nobody = E.baseline_rows(y, 0.05)
+    emp = E.evaluate("r", y, rng.random(len(y)), 0.05)
+    for k in ["ROC-AUC", "PR-AUC", "precision@5%", "recall@5%", "accuracy (top 5%)", "F1 (top 5%)"]:
+        assert rand[k] == pytest.approx(emp[k], abs=0.01), k
+    assert nobody["accuracy (top 5%)"] == pytest.approx(1 - y.mean())
+    t = E.results_table([emp], y, 0.05)
+    assert list(t.index[-2:]) == [rand["method"], nobody["method"]]

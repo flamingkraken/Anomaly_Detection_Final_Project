@@ -73,9 +73,19 @@ def _batched(model: nn.Module, X: torch.Tensor, fn, batch_size: int = 8192) -> n
 class _Trainer:
     """Mini-batch Adam with early stopping on the held-out loss; keeps the best weights and the loss history."""
 
-    def __init__(self, epochs: int, batch_size: int, lr: float, weight_decay: float, patience: int, seed: int) -> None:
+    def __init__(
+        self,
+        epochs: int,
+        batch_size: int,
+        lr: float,
+        weight_decay: float,
+        patience: int,
+        seed: int,
+        min_delta: float = 0.0,
+    ) -> None:
         self.epochs, self.batch_size, self.lr = epochs, batch_size, lr
         self.weight_decay, self.patience, self.seed = weight_decay, patience, seed
+        self.min_delta = min_delta  # an epoch counts as an improvement only if the loss falls by this RELATIVE amount
 
     def run(self, model: nn.Module, loss_rows, X_fit: torch.Tensor, X_hold: torch.Tensor) -> list[dict]:
         """``loss_rows(model, batch)`` returns one loss per row; the mean is minimised."""
@@ -95,12 +105,15 @@ class _Trainer:
                 total += loss.item() * len(batch)
             hold = float(_batched(model, X_hold, loss_rows).mean())
             history.append({"epoch": epoch, "train_loss": total / len(X_fit), "holdout_loss": hold})
-            if hold < best - 1e-6:
-                best, best_state, bad = hold, copy.deepcopy(model.state_dict()), 0
+            if hold < best:  # always keep the best weights ...
+                best_state = copy.deepcopy(model.state_dict())
+            if hold < best * (1 - self.min_delta) - 1e-12:  # ... but only a clear improvement resets the patience
+                bad = 0
             else:
                 bad += 1
-                if bad >= self.patience:
-                    break
+            best = min(best, hold)
+            if bad >= self.patience:
+                break
         model.load_state_dict(best_state)
         return history
 
@@ -119,17 +132,19 @@ class Autoencoder(Detector):
         self,
         bottleneck: int = 8,
         hidden: tuple[int, ...] = (32,),
-        epochs: int = 100,
+        epochs: int = 300,
         batch_size: int = 256,
         lr: float = 1e-3,
         weight_decay: float = 1e-5,
         patience: int = 5,
+        min_delta: float = 1e-3,
         holdout: float = 0.1,
         random_state: int = 42,
     ) -> None:
         self.bottleneck, self.hidden = bottleneck, tuple(hidden)
         self.epochs, self.batch_size, self.lr = epochs, batch_size, lr
         self.weight_decay, self.patience, self.holdout = weight_decay, patience, holdout
+        self.min_delta = min_delta  # stop when the held-out loss improves by < 0.1% for `patience` epochs
         self.random_state = random_state
 
     @staticmethod
@@ -146,7 +161,9 @@ class Autoencoder(Detector):
         enc = [d, *self.hidden, self.bottleneck]
         self.model_ = nn.Sequential(_mlp(enc, last_activation=True), _mlp(enc[::-1]))
         X_fit, X_hold = _split_holdout(X, self.holdout, self.random_state)
-        trainer = _Trainer(self.epochs, self.batch_size, self.lr, self.weight_decay, self.patience, self.random_state)
+        trainer = _Trainer(
+            self.epochs, self.batch_size, self.lr, self.weight_decay, self.patience, self.random_state, self.min_delta
+        )
         self.history_ = trainer.run(self.model_, self._rows, X_fit, X_hold)
         return self
 
@@ -183,6 +200,9 @@ class DeepSVDD(Detector):
         lr: float = 1e-3,
         weight_decay: float = 1e-6,
         patience: int = 5,
+        min_delta: float = 1e-2,
+        pretrain_lr: float = 1e-3,
+        pretrain_patience: int = 5,
         holdout: float = 0.1,
         eps: float = 0.1,
         random_state: int = 42,
@@ -190,6 +210,10 @@ class DeepSVDD(Detector):
         self.rep_dim, self.hidden = rep_dim, tuple(hidden)
         self.pretrain_epochs, self.epochs, self.batch_size, self.lr = pretrain_epochs, epochs, batch_size, lr
         self.weight_decay, self.patience, self.holdout = weight_decay, patience, holdout
+        # The one-class loss keeps shrinking slowly as phi contracts towards c, so training stops once the held-out
+        # distance improves by less than 1% over `patience` epochs (a smoothed early stop, against near-collapse).
+        self.min_delta = min_delta
+        self.pretrain_lr, self.pretrain_patience = pretrain_lr, pretrain_patience  # the autoencoder pretraining
         self.eps = eps  # centre coordinates closer to 0 than eps are pushed to +-eps (a 0 coordinate is trivial)
         self.random_state = random_state
 
@@ -210,16 +234,43 @@ class DeepSVDD(Detector):
             decoder = _mlp(sizes[::-1], bias=False)
             ae = nn.Sequential(self.model_, nn.LeakyReLU(0.1), decoder)
             pre = _Trainer(
-                self.pretrain_epochs, self.batch_size, self.lr, self.weight_decay, self.patience, self.random_state
+                self.pretrain_epochs,
+                self.batch_size,
+                self.pretrain_lr,
+                self.weight_decay,
+                self.pretrain_patience,
+                self.random_state,
             )
             self.pretrain_history_ = pre.run(ae, Autoencoder._rows, X_fit, X_hold)
         c = torch.as_tensor(_batched(self.model_, X_fit, lambda m, x: m(x)).mean(axis=0))
         c[(c.abs() < self.eps) & (c < 0)] = -self.eps
         c[(c.abs() < self.eps) & (c >= 0)] = self.eps
         self.c_ = c
-        trainer = _Trainer(self.epochs, self.batch_size, self.lr, self.weight_decay, self.patience, self.random_state)
+        trainer = _Trainer(
+            self.epochs, self.batch_size, self.lr, self.weight_decay, self.patience, self.random_state, self.min_delta
+        )
         self.history_ = trainer.run(self.model_, self._rows, X_fit, X_hold)
         return self
+
+    def collapse_stats(self, X: np.ndarray) -> dict[str, float]:
+        """How close the representation is to the trivial 'everything at c' solution (hypersphere collapse).
+
+        Returns the norm of c, the mean distance ||phi(x) - c|| and the mean per-dimension standard deviation of phi(x)
+        on ``X``, and their ratios to ||c||. Ratios near 0 mean that phi(x) hardly varies around c: the network has
+        (almost) collapsed and the score is dominated by tiny differences.
+        """
+        emb = self.embed(X)
+        c = self.c_.numpy()
+        c_norm = float(np.linalg.norm(c))
+        dist = float(np.linalg.norm(emb - c, axis=1).mean())
+        spread = float(emb.std(axis=0).mean())
+        return {
+            "||c||": c_norm,
+            "mean ||phi(x) - c||": dist,
+            "mean std of phi(x) per dim": spread,
+            "distance / ||c||": dist / c_norm,
+            "std / mean |c_j|": spread / float(np.abs(c).mean()),
+        }
 
     def embed(self, X: np.ndarray) -> np.ndarray:
         """Representations phi(x), e.g. to plot the hypersphere."""
