@@ -1,0 +1,13 @@
+{
+  "id": "inbarkedem/kkbox-anomaly-part1",
+  "title": "kkbox-anomaly-part1",
+  "code_file": "run_part1.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "false",
+  "enable_internet": "true",
+  "dataset_sources": [],
+  "competition_sources": ["kkbox-churn-prediction-challenge"],
+  "kernel_sources": []
+}

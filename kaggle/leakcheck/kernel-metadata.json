@@ -1,0 +1,13 @@
+{
+  "id": "inbarkedem/kkbox-anomaly-leakcheck",
+  "title": "kkbox-anomaly-leakcheck",
+  "code_file": "run_leakcheck.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "false",
+  "enable_internet": "true",
+  "dataset_sources": [],
+  "competition_sources": ["kkbox-churn-prediction-challenge"],
+  "kernel_sources": []
+}
