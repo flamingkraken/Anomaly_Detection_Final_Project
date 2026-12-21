@@ -28,20 +28,26 @@ text comes from the run, and the guideline items the stage covers are ticked in 
 | Stage | Dates | Scope | Status |
 |---|---|---|---|
 | 1. EDA & preprocessing | 20–23.12 | data description, data-quality checks, missing values, scaling, first plots, train/val/test split | done (Kaggle run `312a12e`), in PR #1 |
-| 2. Traditional & model-based | 27–31.12 | `src/detectors.py` with one `fit`/`score` interface: MAD z-score, LOF, DBSCAN (eps from k-distance, core/border/noise map), Isolation Forest, GMM (BIC), One-Class SVM (subsample, runtime); grid search on validation; theory + plot + takeaway for each; main feature set = all features (chosen on validation), every method also refitted on listening + profile only | done on branch `part1-eda-preprocessing` (final numbers from Kaggle run `0ff1d0c`), in PR #1 |
-| 3. Dim. reduction, DL & 4th method | 3–8.1 | PCA reconstruction error (share of variance tuned: 80/90/95/99%), autoencoder (bottleneck/layers/epochs, loss curve), **Deep SVDD** as the additional method not in the tutorial code, explained in depth; Kaggle CPU (one thread, float64, seed ensembles). HW10 due 4.1 | done (Kaggle run `0ff1d0c`, CPU, float64, seed ensembles), in PR #1 |
+| 2. Traditional & model-based | 27–31.12 | `src/detectors.py` with one `fit`/`score` interface: MAD z-score, LOF, DBSCAN (eps from k-distance, core/border/noise map), Isolation Forest, GMM (BIC), One-Class SVM (subsample, runtime); grid search on validation; theory + plot + takeaway for each; main feature set = all features (chosen on validation), every method also refitted on listening + profile only | done on branch `part1-eda-preprocessing` (final numbers from Kaggle run `97c4d18`), in PR #1 |
+| 3. Dim. reduction, DL & 4th method | 3–8.1 | PCA reconstruction error (share of variance tuned: 80/90/95/99%), autoencoder (bottleneck/layers/epochs, loss curve), **Deep SVDD** as the additional method not in the tutorial code, explained in depth; Kaggle CPU (one thread, float64, seed ensembles). HW10 due 4.1 | done (Kaggle run `97c4d18`, CPU, float64, seed ensembles), in PR #1 |
 | 4. Comparison, characterisation, bonus | 8–11.1 | summary table (ROC-AUC, PR-AUC, precision@k, Accuracy, Precision, Recall, F1, Silhouette, runtime), ROC/PR, confusion matrices, method agreement, t-SNE with anomalies; K-means on the top 1% to name anomaly types and their churn rate; bonus: injected synthetic anomalies with ground truth, scalability (log-log runtime), feature-group ablation | |
 | 5. Report | 11–15.1 | English, structured as the guidelines (background, data, EDA & preprocessing, methods, results & comparison, conclusions); every explanation in the report; figures from `figures/`, numbers from the executed notebook | |
 | 6. Review & submission | 15–17.1 | read-only reviewers (leakage, statistics, code, report vs guidelines and grading table), fixes, final clean Kaggle run that executes the WHOLE notebook (all sections, not cut at a part), submit ZIP (report + executed notebook) on 17.1 | |
 | After | | prepare for the possible 10-minute Zoom interview: every team member must understand the whole project | |
 
-**Key finding from stage 1 that shapes the rest:** churn is mainly a payment phenomenon (auto-renew on for 46% of
-churners vs 92% of renewers), while listening behaviour is almost the same for both. Churn is therefore a weak proxy
-for behavioural anomalies; the evaluation must not rely on churn alone.
+**Key finding from stage 1 that shapes the rest:** the v2 files (`transactions_v2`, `user_logs_v2`, to 31 March) contain
+the outcome: 99% of renewers vs 59% of churners have a March transaction. All features therefore use a leak-free
+window: payments before 1 March 2017 (v1 history + v2), listening before each user's anchor (expiry of the last
+pre-March transaction). Even then churn is mainly a payment phenomenon (auto-renew on for 33% of churners vs 90% of
+renewers before March), while listening behaviour is almost the same for both. Churn is therefore a weak proxy for
+behavioural anomalies; the evaluation must not rely on churn alone.
 
-**Key findings from stages 2–3** (Kaggle run `0ff1d0c`, test PR-AUC on all features, random = 0.090): Isolation
-Forest 0.526, autoencoder 0.454, PCA-SPE 0.444, robust z-score 0.437, Deep SVDD ≈ 0.33, GMM 0.285, One-Class SVM 0.257,
-LOF 0.192, DBSCAN 0.168. On listening + profile features only, every method is near random (PR-AUC 0.11–0.14). DBSCAN
-finds a single cluster. GMM: BIC picks full covariance with K = 20, but one diagonal Gaussian ranks churners better.
-Reproducibility: features and all non-deep methods are bit-for-bit identical across Kaggle runs; the deep models are
-trained single-threaded in float64 and reported as 3-seed ensembles (Deep SVDD still varies by ~0.02 PR-AUC).
+**Key findings from stages 2–3** (Kaggle run `97c4d18`, leak-free window, test PR-AUC on all features, random = 0.090):
+autoencoder 0.283, PCA-SPE 0.270, Isolation Forest 0.233, GMM 0.198, One-Class SVM 0.192, robust z-score 0.189,
+DBSCAN 0.164, Deep SVDD ≈ 0.16, LOF 0.132. On the leaky whole-v2 window the Isolation Forest had 0.47–0.53, so the
+leak roughly doubled the payment-driven methods. On listening + profile features only, every method is near random
+(PR-AUC 0.10–0.13). DBSCAN finds a single cluster. GMM: BIC picks full covariance with K = 25, validation picks a
+diagonal K = 4. Deep SVDD's representation almost collapses onto its centre and it is below the One-Class SVM.
+Reproducibility: features, split and all non-deep methods are identical across Kaggle runs (rows sorted by user
+before the split); the Isolation Forest and the networks are tuned on 3-seed means and reported as 3-seed ensembles;
+the networks still vary across Kaggle machines (autoencoder ±0.001, Deep SVDD 0.16–0.19 test PR-AUC).
