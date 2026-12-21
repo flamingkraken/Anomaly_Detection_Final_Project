@@ -125,3 +125,10 @@ def test_anomaly_signs_and_lift(features_df: pd.DataFrame):
     assert lift.loc["heavy skipper (skip ratio > 0.5)", "flagged"] == 1
     assert lift.loc["heavy skipper (skip ratio > 0.5)", "not flagged"] == 0
     assert {"not flagged", "flagged", "cluster 0", "lift"} <= set(lift.columns)
+
+
+def test_relabel_by_size_orders_clusters_largest_first() -> None:
+    labels = np.array([2, 2, 0, 1, 1, 1, 2, 1])
+    out = A.relabel_by_size(labels)
+    assert out.tolist() == [1, 1, 2, 0, 0, 0, 1, 0]
+    assert np.array_equal(A.relabel_by_size(out), out)

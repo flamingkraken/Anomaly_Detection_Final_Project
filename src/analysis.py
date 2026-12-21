@@ -74,6 +74,19 @@ def kmeans_silhouette(X: np.ndarray, ks: Iterable[int], seed: int = 42) -> pd.Da
     return pd.DataFrame(rows)
 
 
+def relabel_by_size(labels: np.ndarray) -> np.ndarray:
+    """Renumber cluster labels so that cluster 0 is the largest, 1 the next, and so on (ties by original label).
+
+    K-means numbers its clusters arbitrarily, and the numbering can change between runs even when the clusters do
+    not; ordering by size gives every run the same names for the same groups.
+    """
+    labels = np.asarray(labels)
+    ids, counts = np.unique(labels, return_counts=True)
+    order = ids[np.lexsort((ids, -counts))]
+    mapping = {old: new for new, old in enumerate(order)}
+    return np.array([mapping[v] for v in labels], dtype=int)
+
+
 def cluster_profile(
     raw: pd.DataFrame,
     flagged: np.ndarray,
