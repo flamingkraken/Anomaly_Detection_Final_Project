@@ -116,6 +116,16 @@ ANCHOR_SQL = f"""
 """
 
 
+def anchors(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
+    """Per train user: the anchor (expiry of the last pre-March transaction, YYYYMMDD) or NA if there is none.
+
+    Used only for sensitivity checks of the leak-free window (for example users whose anchor lies after March, who keep
+    all their March logs); it is never a model input and is never displayed per user.
+    """
+    q = f"SELECT t.msno, a.anchor FROM train t LEFT JOIN ({ANCHOR_SQL}) a USING (msno) ORDER BY t.msno"
+    return con.execute(q).df()
+
+
 def leakage_report(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
     """By churn class: how much of the v2 window lies after the outcome starts (review item M1).
 
