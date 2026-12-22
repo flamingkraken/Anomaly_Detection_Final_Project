@@ -44,7 +44,7 @@ behavioural anomalies; the evaluation must not rely on churn alone.
 
 **Key findings from stages 2–3** (final whole-notebook Kaggle run `25dc965`, plus an identical repeat run; leak-free
 window, test PR-AUC on all features, random = 0.090): PCA-SPE 0.272, autoencoder 0.236, Isolation Forest 0.233, GMM
-0.223, One-Class SVM 0.200, Deep SVDD 0.192, robust z-score 0.189, DBSCAN 0.159, LOF 0.149. The first version imputed
+0.223, One-Class SVM 0.200, Deep SVDD 0.191, robust z-score 0.189, DBSCAN 0.159, LOF 0.149. The first version imputed
 `age` (51% missing) before `RobustScaler`, so its IQR was 0 and age stayed in years: it dominated PC1 (71% of the
 variance) and every distance; the fix changed the distance-based results by −0.05 to +0.03 and the ranking (the
 autoencoder had led with 0.283). On the leaky whole-v2 window the Isolation Forest had 0.49, so the leak roughly
@@ -54,7 +54,7 @@ GMM: validation (three-seed means) picks a diagonal K = 4, tied with K = 16; BIC
 (test 0.210). Deep SVDD's representation almost collapses onto its centre and it ranks 6th of nine.
 Reproducibility: features, split and all non-network methods are identical across Kaggle runs (rows sorted by user
 before the split); the Isolation Forest, the GMM and the networks are tuned on 3-seed means and reported as 3-seed
-ensembles; the networks still vary slightly across Kaggle machines (autoencoder 0.236 vs 0.237, Deep SVDD 0.192 vs
+ensembles; the networks still vary slightly across Kaggle machines (autoencoder 0.236 vs 0.237, Deep SVDD 0.191 vs
 0.189); pinning MKL and PyTorch to generic float code paths did not remove this and made them 1.6–2.5× slower, so it
 is not used.
 
