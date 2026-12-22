@@ -193,15 +193,27 @@ def test_kinds_of_anomalies(numbers):
     assert max(clusters, key=lambda c: kinds["last_plan_days"][c]) == "cluster 0"
     assert max(clusters, key=lambda c: kinds["mean_daily_secs"][c]) == "cluster 1"
     assert max(clusters, key=lambda c: kinds["skip_ratio"][c]) == "cluster 3"
-    # The extreme-listener group mixes two populations: those with a day above 20 h mostly stay, the others churn most.
-    heavy = by_name(numbers["stats"]["Sign kinds (flagged)"])["heavy day (> 20 h)"]
+    # The extreme-listener group mixes two populations, in both runs: those with a day above 20 h mostly stay, while the
+    # others churn about as much as the contract anomalies.
     share = by_name(numbers["stats"]["Finer clusters: signs"])["heavy day (> 20 h)"]
+    heavy = by_name(numbers["stats"]["Sign kinds (flagged)"])["heavy day (> 20 h)"]
     assert round(share["cluster 1"] * kinds["users"]["cluster 1"]) == heavy["flagged users"]
-    churners = kinds["churn rate"]["cluster 1"] * kinds["users"]["cluster 1"]
-    others = churners - heavy["churn rate"] * heavy["flagged users"]
-    assert others / (kinds["users"]["cluster 1"] - heavy["flagged users"]) > kinds["churn rate"]["cluster 0"]
+    for run in (numbers["stats"], numbers["repeat"]):
+        profile = by_name(run["Finer cluster profile"])
+        heavy = by_name(run["Sign kinds (flagged)"])["heavy day (> 20 h)"]
+        users, churn = profile["users"], profile["churn rate"]
+        churners = churn["cluster 1"] * users["cluster 1"] - heavy["churn rate"] * heavy["flagged users"]
+        others = churners / (users["cluster 1"] - heavy["flagged users"])
+        assert heavy["churn rate"] < 0.2 and abs(others - churn["cluster 0"]) < 0.06
     silhouette = {r["k"]: r["silhouette"] for r in numbers["stats"]["K-means silhouette on flagged users"]["rows"]}
     assert max(silhouette, key=silhouette.get) == 2 and silhouette[3] > silhouette[4]
     assert max((k for k in silhouette if k >= 4), key=silhouette.get) == 4
     again = by_name(numbers["repeat"]["Finer cluster profile"])["users"]
     assert [again[c] for c in clusters] == sorted((again[c] for c in clusters), reverse=True)
+
+
+def test_base_rate_example(numbers):
+    """With PCA's power and false-alarm rate but a 1% base rate, more than nine of ten alarms would be false."""
+    c = numbers["confusion"]["PCA (SPE)"]
+    power, false_alarm = c["TP"] / (c["TP"] + c["FN"]), c["FP"] / (c["FP"] + c["TN"])
+    assert 0.01 * power / (0.01 * power + 0.99 * false_alarm) == pytest.approx(0.071, abs=0.001)

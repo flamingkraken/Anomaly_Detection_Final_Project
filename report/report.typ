@@ -242,6 +242,29 @@ So we must expect that a detector of unusual _listening_ says little about churn
   caption: [Three listening features by churn class (outliers hidden). Medians and boxes are almost the same in both classes.],
 ) <fig-box>
 
+== Where anomalies already show up <sec-first>
+
+#let ds(k, c) = val(N.eda.describe, k, c)
+#let extreme(name, key, note, unit: x => int(x)) = (name, unit(ds(key, "50%")), unit(ds(key, "75%")), unit(ds(key, "max")), note)
+#let hours(x) = [#f(x / 3600, d: 1) h]
+#tbl(
+  columns: (1.25fr, auto, auto, auto, 1.5fr), align: (left, center, center, center, left), label: <tab-extreme>,
+  caption: [Typical and extreme users, one feature at a time.],
+  head[Feature][Median][75%][Maximum][What the extreme suggests],
+  ..extreme([Songs per active day], "mean_daily_plays", [a bot, or music left playing]),
+  ..extreme([Listening per active day], "mean_daily_secs", unit: hours, [a logging fault (24 h is where we clip)]),
+  ..extreme([Days above 20 hours], "n_heavy_days", [a shared account or an automatic player]),
+  ..extreme([Days above 24 hours], "n_bad_secs_days", [a logging fault]),
+  ..extreme([Free transactions], "n_free_txn", [abuse of promotions, or a test account]),
+  ..extreme([Payment methods], "n_payment_methods", [an unstable or shared account]),
+  ..extreme([Length of last plan (days)], "last_plan_days", [a one-off contract]),
+)
+
+Before any model, single features already show anomalies (@tab-extreme). The typical user is easy to describe: at least 75% of users have a 30-day plan, one payment method, no free transaction and no day
+above 20 hours. The extremes lie far from this, in listening as well as in payments. But this view takes one feature at a time. It misses a user whose values are each ordinary but odd together,
+and it does not say how to weigh a long plan against a night of non-stop music. For that we need the detectors. They later confirm several of these signs: a day above 20 hours occurs for
+#pc(val(st("Finer clusters: signs"), "heavy day (> 20 h)", "flagged")) of the users they flag and #pc(val(st("Finer clusters: signs"), "heavy day (> 20 h)", "not flagged"), d: 1) of the others, and a last plan of more than 30 days for #pc(val(st("Finer clusters: signs"), "long last plan (> 30 days)", "flagged")) and #pc(val(st("Finer clusters: signs"), "long last plan (> 30 days)", "not flagged")) (@sec-kinds).
+
 == Preprocessing <sec-prep>
 
 #let oldnew = st("Old vs new preprocessing (inputs)").rows
@@ -262,9 +285,13 @@ then sat exactly at the median, the IQR became 0, and age stayed in years, which
 #pc(oldnew.at(0).at("PC1 share of variance")) of the variance. After the fix the first component is listening volume, with
 #pc(oldnew.at(1).at("PC1 share of variance")). The effect on the results is given in @tab-attempts.
 
+*Distance.* LOF, DBSCAN, K-means and the kernel of the One-Class SVM all use the Euclidean distance, so the preprocessing decides what "near" means. After the logarithm and the scaling, a typical
+difference in most numeric inputs has the same order of magnitude as a changed category, so no unit dominates. We did not test other distances. With correlated features, the Mahalanobis distance would be a natural alternative; the GMM and the $T^2$ statistic of PCA use distances of this kind.
+
 *Split.* 60% training, 20% validation, 20% test (#int(val(N.eda.splits, "train", "users")) / #int(val(N.eda.splits, "validation", "users")) / #int(val(N.eda.splits, "test", "users")) users),
 stratified by churn, which is #pc(val(N.eda.splits, "test", "churn rate"), d: 1) in each part.
 
+#let grid-sizes = N.stats.pairs().filter(((k, v)) => k.starts-with("search_")).map(((k, v)) => v.rows.len())
 = Evaluation protocol <sec-protocol>
 
 *One rule for every method.* A detector is fitted on the training split without labels and returns a score, where higher
@@ -272,6 +299,8 @@ means more anomalous. Each hyperparameter setting is scored on the validation sp
 validation PR-AUC is kept. The test split is used once per method, for the results in this report. Methods whose
 result depends noticeably on the random seed (Isolation Forest, GMM and both neural networks) are tuned on the mean of three seeds, and
 the final model averages the scores of three seeds (an _ensemble_).
+
+*Search.* We try every setting of a fixed grid. The grids are small (#calc.min(..grid-sizes) to #calc.max(..grid-sizes) settings), so a Bayesian search would save little, and a full grid also shows how sensitive each method is (Appendix B).
 
 *What this makes of the word "unsupervised".* The models never see a label, but the choice between settings does. The results are
 therefore those of unsupervised detectors with label-based tuning. Where a label-free criterion exists (the k-distance knee, BIC) we report it too.
@@ -628,11 +657,14 @@ only the top, which is why PR-AUC and precision\@1% are our main metrics.
 PCA catches #cm("pca").TP of the #int(S.test_churners) churners with #cm("pca").FP renewers flagged, and the z-score catches #cm("mad").TP with #int(cm("mad").FP) (@fig-conf). In terms of a control
 chart, PCA has a power of #pc(cm("pca").TP / S.test_churners, d: 1) at a false-alarm rate of #pc(cm("pca").FP / (S.test_users - S.test_churners), d: 1), where "false" refers to churn only: a flagged renewer may still be truly unusual. The metrics pull in different directions:
 
-- *Accuracy is misleading.* Every method scores below the #f(1 - base) of the trivial rule "nobody churns", because it flags users at all. Accuracy rewards silence when the class of interest is rare.
+- *Accuracy is misleading.* Every method scores below the #f(1 - base) of the trivial rule "nobody churns", because most flagged users renew. When the class of interest is rare, a rule that never flags anyone looks good on accuracy.
 - *Precision against recall.* Flagging 5% leaves most churners undetected (recall at most #f(best("recall@5%"), d: 2)). Flagging more would raise recall and lower precision. The right point depends on the cost of
   contacting a user compared with the cost of losing one.
 - *ROC-AUC against PR-AUC.* By ROC-AUC, PCA (#roc("pca")) and the Isolation Forest (#roc("iforest")) are nearly tied. PR-AUC separates them (#pr("pca") and #pr("iforest")), because only it depends on how pure the top is.
 - *Churn against separation.* The silhouette is highest for the Isolation Forest (#sil("iforest")) and LOF (#sil("lof")), which flag remote groups, and only #sil("pca") for PCA. Being far from the bulk and being a churner are different things.
+- *Precision depends on the base rate.* #let tpr = cm("pca").TP / S.test_churners
+  #let fpr = cm("pca").FP / (S.test_users - S.test_churners)
+  With #pc(base) churners, PCA's precision at 5% is #pc(cm("pca").TP / (cm("pca").TP + cm("pca").FP)). If only 1% of the users churned and PCA kept the same power and false-alarm rate, Bayes' rule would give a precision of about #pc(tpr * 0.01 / (tpr * 0.01 + fpr * 0.99)): more than nine of ten alarms would be false. This is the base-rate fallacy, and it is why a rarer target needs a much lower false-alarm rate.
 - *Quality against cost.* PCA takes #secs("pca") seconds and the autoencoder #secs("ae").
 
 == What payments contribute, and a simple rule <sec-rule>
@@ -642,7 +674,7 @@ chart, PCA has a power of #pc(cm("pca").TP / S.test_churners, d: 1) at a false-a
 
 *A one-line rule is hard to beat.* "Auto-renewal is off" flags #pc(S.rule_flags, d: 1) of the test users, of whom #pc(S.rule_precision, d: 1) churn, and reaches a PR-AUC of #f(rule.at("PR-AUC")), above every detector. The rule uses what the
 labels taught us in the exploratory analysis, while the detectors never see a label in training. At the top of the list the rule is strong too: the users it flags are tied, and #pc(S.rule_precision) of any random part of them churn on average. The autoencoder (precision\@1% #p1("ae"), 95% interval #p1ci("ae")) and PCA (#p1("pca"), #p1ci("pca")) are not
-clearly better, and the other seven methods are worse. Only the consensus of all nine (@sec-agree) has a clearly purer top 1% (#f(consensus.at("precision@1%"), d: 2)). The lesson is that anomaly detection does not replace a churn model. Its value lies in finding what nobody asked about.
+clearly better, and the other seven methods are worse. Only the consensus of all nine (@sec-agree) has a clearly purer top 1% (#f(consensus.at("precision@1%"), d: 2)). So anomaly detection does not replace a churn model. We use it for the anomalies that have nothing to do with churn.
 
 == Do the methods agree? <sec-agree>
 
@@ -710,6 +742,10 @@ centres and moves the centres to the mean of their users until nothing changes. 
 #assert(calc.abs(kindsign("heavy day (> 20 h)", 1) * kind("users", 1) - heavy) < 1)
 #let rest = kind("users", 1) - heavy
 #let rest-churn = (kind("churn rate", 1) * kind("users", 1) - heavy-churn * heavy) / rest
+// The same split in the repeat run.
+#let rep-kind(key) = val(N.repeat.at("Finer cluster profile"), key, "cluster 1")
+#let rep-heavy(c) = val(N.repeat.at("Sign kinds (flagged)"), "heavy day (> 20 h)", c)
+#let rep-rest-churn = (rep-kind("churn rate") * rep-kind("users") - rep-heavy("churn rate") * rep-heavy("flagged users")) / (rep-kind("users") - rep-heavy("flagged users"))
 #let km = st("K-means silhouette on flagged users").rows
 *Grouping.* The silhouette prefers two groups (#f(km.at(0).silhouette, d: 2)): a large one, and a smaller one of barely active users. Because the large group mixes contract and listening anomalies, we also split more finely. We searched $k$ = 4 to 8 for small kinds and took the best of these, $k$ = 4. Its silhouette is low (#f(km.at(2).silhouette, d: 2), against #f(km.at(1).silhouette, d: 2) for $k$ = 3), so @tab-kinds should be read as a description of overlapping types, not as sharp clusters.
 
@@ -744,7 +780,7 @@ centres and moves the centres to the mean of their users until nothing changes. 
 + *Contract anomalies* hold long one-off plans without auto-renewal, often with several payment methods. They listen somewhat less than the users who are not flagged, and as a group they churn most.
 + *Extreme listeners and corrupt logs* listen for more than six hours on a median day. Many have days above 20 hours, a quarter have impossible days, and more than a quarter replay few songs: bots, shared accounts,
   devices left playing, or logger faults. *This group mixes two populations.* All #int(heavy) flagged users with a day above 20 hours are in it, and only #pc(heavy-churn) of them churn. The other #int(rest) churn at about #pc(rest-churn),
-  more than the contract anomalies. Since #pc(kindsign("long last plan (> 30 days)", 1)) of the group have a last plan of more than 30 days and #pc(kindsign("auto-renew off", 1)) have auto-renewal off, contracts are the likely reason here too. The truly extreme listeners mostly stay.
+  about as much as the contract anomalies (repeat run: #pc(rep-heavy("churn rate")) and #pc(rep-rest-churn)). Since #pc(kindsign("long last plan (> 30 days)", 1)) of the group have a last plan of more than 30 days and #pc(kindsign("auto-renew off", 1)) have auto-renewal off, contracts are the likely reason here too. The truly extreme listeners mostly stay.
 + *Barely active users* appear on about one day and listen for a few minutes.
 + *One-day skippers* open the application once, skip every song and leave. Most of them renew all the same.
 
@@ -754,7 +790,7 @@ centres and moves the centres to the mean of their users until nothing changes. 
 The flagged group at the right edge mostly renews. Churners also appear all over the grey area of unflagged users: many people who leave are not unusual at all, and this limits what any detector can reach on churn.
 
 *Signs explain, but do not replace, the detectors.* #pc(S.sign_flagged, d: 1) of the flagged users show at least one sign, so nearly every flag can be explained in words. But #pc(S.sign_others) of the other users show one too, so the signs alone would flag most of the population.
-Among the flagged users, churn differs strongly between signs: #pc(sign("long last plan (> 30 days)", "churn rate")) with a long last plan and #pc(sign("auto-renew off", "churn rate")) with auto-renewal off, but only #pc(sign("corrupt day (> 24 h logged)", "churn rate")) with corrupt days. A corrupt log is an engineering problem, not a sign of an unhappy customer.
+Among the flagged users, churn differs strongly between signs: #pc(sign("long last plan (> 30 days)", "churn rate")) with a long last plan and #pc(sign("auto-renew off", "churn rate")) with auto-renewal off, but only #pc(sign("corrupt day (> 24 h logged)", "churn rate")) with corrupt days.
 
 *Caution.* #pc(S.short_flagged) of the flagged users have fewer than five active days, against #pc(S.short_others) of the others, so part of "unusual" means "hardly observed". In the repeat run the four kinds and their order by size were the same, but the churn rate of the
 extreme listeners moved from #pc(kind("churn rate", 1)) to #pc(val(N.repeat.at("Finer cluster profile"), "churn rate", "cluster 1")). Its exact value should not be relied on.
@@ -874,11 +910,19 @@ Most of the work went into getting the data right. @tab-attempts lists what fail
 - *Subsamples.* LOF, DBSCAN, the GMM and the One-Class SVM are fitted on part of the training data.
 - *Uncertainty.* A PR-AUC on the test split is uncertain by about ±#f(calc.min(..half))–#f(calc.max(..half)), and precision\@1% rests on 286 users, so neighbours in the ranking should not be separated.
 
+== What we learned
+
+- *Ask when each value was known.* Our first results were good because the features contained the outcome. High scores raised the suspicion, but only the dates of the transactions proved it.
+- *Look at the numbers that enter the model, not only at the code.* The scaling mistake was easy to see in the spread of the inputs (@sec-prep), once we looked.
+- *Repeat before believing.* With one seed, Deep SVDD ranges from #stab("svdd", "min") to #stab("svdd", "max") on validation, so one lucky run would have put it level with PCA.
+- *Compare with a simple rule.* "Auto-renewal is off" beats all nine detectors on churn. Without this comparison we would have overrated them.
+- *Do not judge on one yardstick.* On churn alone we would have dropped LOF, which is the best method on the injected anomalies.
+
 == Conclusion
 
 Unusual subscribers can be found, explained in plain words and sorted by confidence without any label for training. A simple linear method, long used to monitor industrial processes, lines up with churn better than deep networks on our data. But the largest change in our results
 came not from the choice of model but from a data error: the leak moved the PR-AUC by up to #f(leak-max, d: 2), while the best and the worst model differ by #f(main("pca", "PR-AUC") - main("lof", "PR-AUC"), d: 2). A scaling mistake
-had smaller effects, yet it changed which method came first. An anomaly detector that looks too good deserves the same suspicion as the users it flags.
+had smaller effects, yet it changed which method came first.
 
 #heading(numbering: none)[References]
 #set text(size: 8.8pt)

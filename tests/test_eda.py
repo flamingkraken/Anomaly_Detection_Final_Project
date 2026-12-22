@@ -54,3 +54,10 @@ def test_by_label_is_numeric_so_it_rounds(features_df):
     out = eda.by_label(features_df)
     assert all(t.kind == "f" for t in out.dtypes)
     assert (out.round(3) == out.round(3).round(3)).all().all()
+
+
+def test_rare_events(features_df):
+    s = eda.rare_events(features_df)
+    assert s.is_monotonic_increasing and s.between(0, 1).all() and len(s) == 7
+    assert s["a day above 24 h logged"] == (features_df["n_bad_secs_days"] > 0).mean()
+    assert s["3 or more payment methods"] == (features_df["n_payment_methods"] > 2).mean()

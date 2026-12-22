@@ -50,6 +50,20 @@ def category_shares(df: pd.DataFrame, top: int = 10) -> dict[str, pd.Series]:
     }
 
 
+def rare_events(df: pd.DataFrame) -> pd.Series:
+    """Share of users with each rare event or value, smallest first: the anomalies that single features already show."""
+    events = {
+        "invalid age": df["age_invalid"] > 0,
+        "a day above 24 h logged": df["n_bad_secs_days"] > 0,
+        "a day above 20 h": df["n_heavy_days"] > 0,
+        "last plan > 30 days": df["last_plan_days"] > 30,
+        "3 or more payment methods": df["n_payment_methods"] >= 3,
+        "expiry before transaction": df["n_expire_before_txn"] > 0,
+        "a free transaction": df["n_free_txn"] > 0,
+    }
+    return pd.Series({name: flag.mean() for name, flag in events.items()}, name="share of users").sort_values()
+
+
 def split_summary(df: pd.DataFrame, splits: dict[str, pd.Index]) -> pd.DataFrame:
     """Size and churn rate of each split."""
     return pd.DataFrame(

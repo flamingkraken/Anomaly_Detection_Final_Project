@@ -40,6 +40,7 @@ REPEAT_TABLES = [
     "Consensus (test)",
     "Churn rate by number of methods flagging (top 5%)",
     "Finer cluster profile",
+    "Sign kinds (flagged)",
     "search_svdd",
 ]
 METHOD_CELLS = ["mad", "lof", "db", "iforest_ens", "gmm_ens", "svm", "pca_det", "ae_ens", "svdd_ens"]
