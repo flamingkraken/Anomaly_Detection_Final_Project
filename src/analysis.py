@@ -541,3 +541,21 @@ def sign_lift(signs: pd.DataFrame, flagged: np.ndarray, clusters: np.ndarray | N
             out[f"cluster {c}"] = sub.loc[np.asarray(clusters) == c].mean()
     out["lift"] = out["flagged"] / out["not flagged"].replace(0, np.nan)
     return out.sort_values("lift", ascending=False)
+
+
+def spe_by_feature(residual: np.ndarray, X: np.ndarray, sources: list[str], flagged: np.ndarray) -> pd.DataFrame:
+    """Which features drive the squared prediction error of a PCA, among the flagged users and among the others.
+
+    ``residual`` is x - x_hat for the rows of ``X``; ``sources`` names the feature behind each input column, so that the
+    one-hot columns of a category are summed. ``explained`` is the share of the feature's variance the components keep.
+    """
+    squared = pd.DataFrame(np.asarray(residual) ** 2).T.groupby(np.asarray(sources)).sum().T
+    total = pd.DataFrame((X - X.mean(axis=0)) ** 2).T.groupby(np.asarray(sources)).sum().T.sum()
+    out = pd.DataFrame(
+        {
+            "share of SPE (flagged)": squared[flagged].sum() / squared[flagged].to_numpy().sum(),
+            "share of SPE (others)": squared[~flagged].sum() / squared[~flagged].to_numpy().sum(),
+            "explained": 1 - squared.sum() / total.where(total > 0),
+        }
+    )
+    return out.rename_axis("feature").sort_values("share of SPE (flagged)", ascending=False)

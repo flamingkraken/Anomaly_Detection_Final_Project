@@ -260,7 +260,7 @@ So we must expect that a detector of unusual _listening_ says little about churn
   ..extreme([Length of last plan (days)], "last_plan_days", [a one-off contract]),
 )
 
-Before any model, single features already show anomalies (@tab-extreme). The typical user is easy to describe: at least 75% of users have a 30-day plan, one payment method, no free transaction and no day
+Before any model, single features already show anomalies (@tab-extreme). The typical user is easy to describe: at least 75% of users have a last plan of at most 30 days, one payment method, no free transaction and no day
 above 20 hours. The extremes lie far from this, in listening as well as in payments. But this view takes one feature at a time. It misses a user whose values are each ordinary but odd together,
 and it does not say how to weigh a long plan against a night of non-stop music. For that we need the detectors. They later confirm several of these signs: a day above 20 hours occurs for
 #pc(val(st("Finer clusters: signs"), "heavy day (> 20 h)", "flagged")) of the users they flag and #pc(val(st("Finer clusters: signs"), "heavy day (> 20 h)", "not flagged"), d: 1) of the others, and a last plan of more than 30 days for #pc(val(st("Finer clusters: signs"), "long last plan (> 30 days)", "flagged")) and #pc(val(st("Finer clusters: signs"), "long last plan (> 30 days)", "not flagged")) (@sec-kinds).

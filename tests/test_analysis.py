@@ -206,3 +206,13 @@ def test_summary_over_seeds_gives_mean_and_sd():
     assert mean.loc["m", "k"] == pytest.approx(0.7) and sd.loc["m", "k"] == pytest.approx(
         np.std([0.6, 0.8, 0.7, 0.7], ddof=1)
     )
+
+
+def test_spe_by_feature():
+    X = np.array([[0.0, 0.0, 1.0], [2.0, 1.0, 0.0], [4.0, 0.0, 1.0], [6.0, 1.0, 0.0]])
+    residual = np.array([[1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 1.0], [1.0, 1.0, 1.0]])
+    out = A.spe_by_feature(residual, X, ["plays", "city", "city"], np.array([False, False, True, True]))
+    assert out.index.tolist() == ["city", "plays"]
+    assert out["share of SPE (flagged)"].tolist() == pytest.approx([2 / 3, 1 / 3])
+    assert out["share of SPE (others)"].tolist() == pytest.approx([0, 1])
+    assert out.loc["plays", "explained"] == pytest.approx(1 - 4 / 20)
