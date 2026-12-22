@@ -106,8 +106,16 @@ def test_rule_and_consensus(numbers):
     consensus = numbers["stats"]["Consensus (test)"]["rows"][0]
     main = numbers["main"]
     assert rule["PR-AUC"] > max(column(main, "PR-AUC").values())
-    assert rule["precision@1%"] < column(main, "precision@1%")["PCA (SPE)"]
     assert consensus["precision@1%"] > max(column(main, "precision@1%").values())
+    # The rule's users are tied, so its expected precision at any depth is its overall precision. The two best detectors
+    # are not clearly better at 1%, the others are worse, and only PCA is better at 5%.
+    expected = numbers["scalar"]["rule_precision"]
+    boot = by_name(numbers["stats"]["Bootstrap 95% intervals (test)"])
+    p1, p5 = column(main, "precision@1%"), column(main, "precision@5%")
+    assert {m for m in CHURN if p1[m] > expected} == {"PCA (SPE)", "Autoencoder"}
+    assert all(boot[m]["precision@1% 2.5%"] < expected for m in CHURN)
+    assert {m for m in CHURN if p5[m] > expected} == {"PCA (SPE)"}
+    assert consensus["precision@1%"] > expected
 
 
 def test_chosen_settings(numbers):
@@ -127,6 +135,26 @@ def test_chosen_settings(numbers):
     assert (best["search_svdd"]["rep_dim"], best["search_svdd"]["pretrain_epochs"]) == (32, 20)
 
 
+def test_scaling_and_pca_statements(numbers):
+    constant = {"has_txn", "has_member"}
+    flat = {k for k, r in by_name(numbers["eda"]["describe"]).items() if r["25%"] == r["75%"]} - constant
+    assert len(flat) == 10 and {"n_cancels", "n_free_txn", "last_plan_days", "last_auto_renew"} <= flat
+    pca = {(r["n_components"], r["score_type"]): r["val PR-AUC"] for r in numbers["stats"]["search_pca"]["rows"]}
+    assert pca[0.9, "spe"] > pca[0.95, "spe"] > pca[0.99, "spe"]
+    assert pca[0.9, "spe"] > pca[0.9, "t2"]
+    assert all(pca[v, "t2"] > pca[v, "spe"] for v in (0.95, 0.99))
+
+
+def test_leak_had_the_largest_effect(numbers):
+    leak = numbers["stats"]["Leak-free vs leaky (test)"]["rows"]
+    pr = column(numbers["main"], "PR-AUC")
+    first = column(numbers["first"]["Main (test)"], "PR-AUC", CHURN)
+    spread = max(pr.values()) - min(pr.values())
+    scaling = max(abs(pr[m] - first[m]) for m in CHURN)
+    assert max(r["leaky PR-AUC"] - r["leak-free PR-AUC"] for r in leak) > spread > scaling
+    assert max(first, key=first.get) != max(pr, key=pr.get)
+
+
 def test_synthetic_anomalies(numbers):
     mean = column(numbers["stats"]["Injected: ROC-AUC"], "mean")
     assert (max(mean, key=mean.get), min(mean, key=mean.get)) == ("LOF", "Isolation Forest")
@@ -144,6 +172,8 @@ def test_agreement(numbers):
     assert spearman["Robust z-score (MAD)"]["GMM"] == numbers["pairs"]["spearman"]["max"]
     average = {m: sum(v for k, v in r.items() if k in CHURN and k != m) for m, r in spearman.items()}
     assert min(average, key=average.get) == "LOF"
+    overlap = by_name(numbers["stats"]["Jaccard overlap of top 1%"])["PCA (SPE)"]
+    assert max((m for m in CHURN if m != "PCA (SPE)"), key=overlap.get) == "LOF"
 
 
 def test_robustness_statements(numbers):
@@ -163,5 +193,15 @@ def test_kinds_of_anomalies(numbers):
     assert max(clusters, key=lambda c: kinds["last_plan_days"][c]) == "cluster 0"
     assert max(clusters, key=lambda c: kinds["mean_daily_secs"][c]) == "cluster 1"
     assert max(clusters, key=lambda c: kinds["skip_ratio"][c]) == "cluster 3"
+    # The extreme-listener group mixes two populations: those with a day above 20 h mostly stay, the others churn most.
+    heavy = by_name(numbers["stats"]["Sign kinds (flagged)"])["heavy day (> 20 h)"]
+    share = by_name(numbers["stats"]["Finer clusters: signs"])["heavy day (> 20 h)"]
+    assert round(share["cluster 1"] * kinds["users"]["cluster 1"]) == heavy["flagged users"]
+    churners = kinds["churn rate"]["cluster 1"] * kinds["users"]["cluster 1"]
+    others = churners - heavy["churn rate"] * heavy["flagged users"]
+    assert others / (kinds["users"]["cluster 1"] - heavy["flagged users"]) > kinds["churn rate"]["cluster 0"]
+    silhouette = {r["k"]: r["silhouette"] for r in numbers["stats"]["K-means silhouette on flagged users"]["rows"]}
+    assert max(silhouette, key=silhouette.get) == 2 and silhouette[3] > silhouette[4]
+    assert max((k for k in silhouette if k >= 4), key=silhouette.get) == 4
     again = by_name(numbers["repeat"]["Finer cluster profile"])["users"]
     assert [again[c] for c in clusters] == sorted((again[c] for c in clusters), reverse=True)

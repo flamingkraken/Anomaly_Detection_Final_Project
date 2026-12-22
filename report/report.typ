@@ -36,6 +36,7 @@
 ]
 
 #let dq(k) = val(st("Data-quality report"), k, "value")
+#let no-logs = dq("train: users") - dq("train users with logs before their anchor")
 #let leak(k, c) = val(st("Leakage report (by churn class)"), k, c)
 #let lbl(k, c) = val(N.eda.by_label, k, c)
 #let consensus = st("Consensus (test)").rows.at(0)
@@ -44,6 +45,10 @@
 #let kind(k, c) = val(st("Finer cluster profile"), k, "cluster " + str(c))
 #let kindsign(k, c) = val(st("Finer clusters: signs"), k, "cluster " + str(c))
 #let sign(k, c) = val(st("Sign kinds (flagged)"), k, c)
+#let p1ci(m) = {
+  let r = val.with(st("Bootstrap 95% intervals (test)"), methods.at(m))
+  [#f(r("precision@1% 2.5%"), d: 2)–#f(r("precision@1% 97.5%"), d: 2)]
+}
 #let slope(k) = f(val(st("Scalability slopes"), k, "slope (below the cap)"), d: 2)
 #let fit(k, d: 1) = f(val(st("Scalability slopes"), k, "seconds at 85,737"), d: d)
 #let lk(m, c) = f(val(st("Leak-free vs leaky (test)"), methods.at(m), c))
@@ -175,7 +180,7 @@ counted_, and the detectors can still see it (@tab-quality).
   [Gender missing], [#pc(dq("members: gender missing") / dq("members: rows")) of members], [Kept as its own category.],
   [Membership expires before its transaction], [#int(dq("txn: expire < transaction")) rows (v2)], [Kept, and counted per user.],
   [Several transactions on a user's last date], [#int(dq("txn: users with >1 transaction on their last date")) users (v2)], [The "last" one is defined by a full ordering key (date, expiry, cancellation, …), so every run picks the same row.],
-  [Users without listening in March], [#int(dq("train users without logs")) users], [Excluded, since there is no behaviour to analyse. Their churn rate (#pc(dq("churn rate: users WITHOUT logs"), d: 1)) is close to that of the others (#pc(dq("churn rate: users WITH logs"), d: 1)), so this does not bias the label.],
+  [Users with no listening day before their anchor (@sec-leak)], [#int(no-logs) users (#pc(no-logs / dq("train: users")))], [Excluded, since there is no behaviour to analyse. The churn rate of those kept (#pc(dq("churn rate: users with logs before their anchor"), d: 2)) is close to that of all users (#pc(dq("train: churn rate"), d: 2)), so this does not bias the label.],
 )
 
 In the final sample, age is missing for #pc(val(N.eda.missing, "age", "missing share")) of users and gender for
@@ -199,9 +204,9 @@ $log(1+x)$ of counts and durations, which makes the bulk roughly symmetric. The 
 
 #figure(
   kind: image,
-  grid(
-    columns: (1fr, 1.02fr), gutter: 10pt, align: horizon,
-    part("eda_corr"),
+  stack(
+    spacing: 10pt,
+    box(width: 78%, part("eda_corr")),
     [
       #set text(size: 8.2pt)
       #set par(justify: false)
@@ -218,7 +223,7 @@ $log(1+x)$ of counts and durations, which makes the bulk roughly symmetric. The 
       )
     ],
   ),
-  caption: [Left: Spearman correlations of the numeric features (red positive, blue negative). Right: renewing and churning users compared. Listening is nearly identical (upper rows); payments are not (lower rows).],
+  caption: [Top: Spearman correlations of the numeric features (red positive, blue negative). Bottom: renewing and churning users compared. Listening is nearly identical (upper rows); payments are not (lower rows).],
 ) <fig-corr>
 
 @fig-corr shows two facts that shape everything that follows.
@@ -243,14 +248,16 @@ So we must expect that a detector of unusual _listening_ says little about churn
 All steps are fitted on the training split only:
 + *Transformation.* $log(1+x)$ for counts and durations.
 + *Scaling.* Each numeric feature is centred by its median and divided by its interquartile range (IQR). Unlike the mean and
-  standard deviation, these are hardly moved by the very anomalies we look for.
+  standard deviation, these are hardly moved by the very anomalies we look for. Ten rare-event, flag or near-constant features
+  (such as cancellations, free transactions, last plan length and auto-renewal) have equal quartiles and thus an IQR of 0. They are only centred and keep their unit. This is
+  acceptable, because after the logarithm, or as a flag, a ratio or a small count, their values are already small.
 + *Imputation.* Missing values get the median (0 after scaling) and an indicator column, so "missing" stays visible.
 + *Encoding.* City, registration channel and gender become one-hot columns; categories below 1% are grouped.
 + *Removal.* Active days are replaced by the active ratio, since users are observed for different periods, and a constant
   membership flag is dropped. The user ID and the churn label are never inputs.
 
 The order of steps 2 and 3 matters. Our first version imputed before scaling. Age is missing for half of the users, so half of the column
-then sat exactly at the median, the IQR became 0, and the scaler fell back to leaving age in years. Its standard deviation was
+then sat exactly at the median, the IQR became 0, and age stayed in years, which are not small. Its standard deviation was
 #f(oldnew.at(0).at("sd of the age input"), d: 1) against a median of #f(oldnew.at(0).at("median sd of all inputs")) over all inputs, and one principal component, essentially age, held
 #pc(oldnew.at(0).at("PC1 share of variance")) of the variance. After the fix the first component is listening volume, with
 #pc(oldnew.at(1).at("PC1 share of variance")). The effect on the results is given in @tab-attempts.
@@ -290,8 +297,8 @@ from the rest, whatever their churn.
 
 #let abl(k, c) = f(val(st("Feature-group ablation (IF defaults, validation)"), k, "val " + c))
 Before tuning, an Isolation Forest with default settings was run on each feature group (@tab-ablation). Payments carry
-nearly all of the churn signal and listening carries none. The full set has the purest top of the list, and the research question is about
-unusual behaviour _and_ payments, so *all features* are the main input. Every tuned method is also refitted without the payment features
+most of the churn signal, the profile carries some and listening none. On PR-AUC, payments alone even beat all features (#abl("payment", "PR-AUC") against #abl("all features", "PR-AUC")). We still use *all features* as the main input, because the research question is about
+unusual behaviour _and_ payments, and the full set has the purest top of the list. Every tuned method is also refitted without the payment features
 ("behaviour only") to show what remains.
 
 #tbl(
@@ -352,12 +359,12 @@ A value near 1 means "as dense as its neighbourhood"; a value well above 1 marks
 local, LOF can find outliers that a single global threshold misses. Neighbour search is expensive, so it is fitted on 30,000 training users.
 
 *Hyperparameter.* We widened the grid until the best $k$ lay inside it (@fig-lofdb, top left). Validation PR-AUC peaks at $k$ = 1,600, or 5% of
-the fitted users. A large $k$ makes LOF nearly global, and that is what helps here: churn-related anomalies are not small holes beside dense groups.
+the fitted users. A large $k$ makes LOF less local, and that is what helps here: churn-related anomalies are not small holes beside dense groups.
 
 *Result.* Test PR-AUC #pr("lof"), the lowest of the nine. We will see in @sec-injected that LOF is nevertheless the best detector of
 the synthetic anomalies.
 
-=== DBSCAN
+=== DBSCAN <sec-dbscan>
 
 *Idea.* DBSCAN @dbscan grows clusters from _core_ points, which have at least MinPts neighbours within distance $epsilon$. Points within $epsilon$ of a
 core point are _border_ points, and the rest is _noise_: the anomalies. It needs no number of clusters and
@@ -428,8 +435,9 @@ separates them from the origin with the largest margin. The parameter $nu$ bound
 outside, and $gamma$ sets how local the boundary is. The score is the signed distance outside the boundary.
 
 #let rt = st("OC-SVM runtime").rows
-*Hyperparameters.* $gamma$ decides the result and $nu$ hardly matters (@fig-svm, left): $nu$ shifts the boundary but barely changes the _order_ of the users. The best kernel is 30 times narrower
-than the default. Training cost is the limit: 8 times more users take #f(rt.at(3).at("fit seconds") / rt.at(0).at("fit seconds"), d: 0) times longer (right), so the model is fitted on 10,000 users.
+#let best-svm = st("search_svm").rows.at(0)
+*Hyperparameters.* $gamma$ decides the result and $nu$ hardly matters (@fig-svm, left): $nu$ shifts the boundary but barely changes the _order_ of the users. The best $gamma$ is 30 times
+the default; the width of the kernel goes with $1\/sqrt(gamma)$, so it is about #f(calc.sqrt(best-svm.gamma_scale), d: 1) times narrower. Training cost is the limit: 8 times more users take #f(rt.at(3).at("fit seconds") / rt.at(0).at("fit seconds"), d: 0) times longer (right), so the model is fitted on 10,000 users.
 
 *Result.* Test PR-AUC #pr("svm"), precision\@1% of #p1("svm").
 
@@ -443,14 +451,14 @@ than the default. Training cost is the limit: 8 times more users take #f(rt.at(3
 inside the subspace, $t = P_k^top x$, and a residual outside it. This gives the two statistics of multivariate process monitoring @jackson:
 $ "SPE" = norm(x - P_k P_k^top x)^2, quad quad T^2 = sum_(j=1)^k t_j^2 / lambda_j, $]
 with $lambda_j$ the variance of component $j$. $T^2$ is large for a user who is extreme _along_ the usual directions, for example one who listens very
-much. SPE is large for a user who _breaks the usual correlations_, such as a long plan together with few transactions and several payment methods.
+much. SPE is large for a user who _breaks the usual correlations_, and also for one with a rare value in a feature that the kept components barely represent.
 
 *Hyperparameters.* SPE with 90% of the variance ($k$ = #f(S.pca_k, d: 0) of 52) is best. At that $k$, SPE beats $T^2$ clearly (#grid-pr("search_pca", n_components: 0.9, score_type: "spe") against #grid-pr("search_pca", n_components: 0.9, score_type: "t2")). The number of components
-matters: with 80% of the variance SPE reaches #grid-pr("search_pca", n_components: 0.8, score_type: "spe"), with 95% #grid-pr("search_pca", n_components: 0.95, score_type: "spe") and with 99% only #grid-pr("search_pca", n_components: 0.99, score_type: "spe"), because a large subspace starts to absorb
-the anomalies themselves. This sensitivity is PCA's main weakness, and without labels it would be hard to notice.
+matters. When more are kept, the signal moves from the residual into the subspace: at 95% and 99% of the variance SPE falls to #grid-pr("search_pca", n_components: 0.95, score_type: "spe") and #grid-pr("search_pca", n_components: 0.99, score_type: "spe"), while $T^2$ rises to
+#grid-pr("search_pca", n_components: 0.95, score_type: "t2") and #grid-pr("search_pca", n_components: 0.99, score_type: "t2") and becomes the better score. This sensitivity is PCA's main weakness, and without labels it would be hard to notice.
 
 *Result.* Test PR-AUC *#pr("pca")* (#lift("pca") times random) and precision\@1% of #p1("pca") in #secs("pca") seconds: the best single method. In @fig-pca the churners sit high on the SPE axis but not far to the
-right on the $T^2$ axis. The users who churn are unusual in their _combination_ of values rather than extreme.
+right on the $T^2$ axis. They are unusual in what the main components do _not_ describe; @sec-results discusses why.
 
 #figure(kind: image, part("m3_pca"), caption: [PCA. Left: cumulative explained variance, with the chosen $k$. Right: 10,000 test users by $T^2$ and SPE. Churners (orange) concentrate at high SPE.]) <fig-pca>
 
@@ -494,9 +502,9 @@ choices make this solution easy to reach, and we follow their rules:
 *Implementation.* The network has layers 52 → 64 → 32 → output. As in the paper, it is first trained for 20 epochs as the encoder of an autoencoder, so that
 $c$ is the mean of meaningful representations. Training stops when the held-out distance no longer falls by at least 1% within five epochs.
 
-#let sv(..p) = setting("search_svdd", p.named())
-*Hyperparameters.* Pretraining is what matters most: with the same network, validation PR-AUC is #grid-pr("search_svdd", rep_dim: 32, lr: 0.001, pretrain_epochs: 20) with it and
-#grid-pr("search_svdd", rep_dim: 32, lr: 0.001, pretrain_epochs: 0) without. The largest output size, 32, is best. The seed matters a great deal too, with a standard deviation of #sd("svdd") over three seeds, so differences between the pretrained settings are not reliable.
+#let svrep(epochs) = f(N.repeat.search_svdd.rows.find(r => r.rep_dim == 32 and r.lr == 0.001 and r.pretrain_epochs == epochs).at("val PR-AUC"))
+*Hyperparameters.* Pretraining helped in both of our runs: with the same network, validation PR-AUC is #grid-pr("search_svdd", rep_dim: 32, lr: 0.001, pretrain_epochs: 20) with it and
+#grid-pr("search_svdd", rep_dim: 32, lr: 0.001, pretrain_epochs: 0) without (repeat run: #svrep(20) and #svrep(0)). The largest output size, 32, is best. But the seed matters as much, with a standard deviation of #sd("svdd") over three seeds, so differences between the settings are not reliable.
 
 #let col = st("SVDD collapse stats (test)").rows
 #figure(
@@ -524,7 +532,7 @@ $c$ is the mean of meaningful representations. Training stops when the held-out 
 *Why it disappoints.* @fig-svdd shows the reason. The loss falls by several orders of magnitude, and at the end the average test user lies within #pc(calc.max(..col.map(r => r.at("distance / norm of c"))), d: 2) of the centre's norm.
 The safeguards rule out the exact collapse, but the representation shrinks almost to a point. The remaining tiny distances still carry
 signal, since churners pile up at the right end, but much of the information is gone. The objective rewards mapping _everyone_ to the centre, whereas a reconstruction
-error must keep whatever is needed to describe a user. On data where anomalies are unusual combinations rather than a remote group, that is an advantage.
+error must keep whatever is needed to describe a user. That is an advantage here.
 
 *What we tried, and what is next.* Pretraining, a smaller learning rate and earlier stopping did not prevent the shrinking. The next step would be the paper's _soft-boundary_ objective, which penalises only
 users outside a learned radius and therefore stops pulling on those already inside.
@@ -540,12 +548,16 @@ Three single fits with different seeds give a validation PR-AUC of #stab("ifores
 
 == Summary
 
+#let r2(k) = val(st("R2 in DBSCAN's 10 components"), k, "R² in DBSCAN's 10 components")
 #let best(col) = calc.max(..methods.values().map(m => val(N.main, m, col)))
 #let cell(m, col, d) = { let v = val(N.main, m, col); if v == best(col) [*#f(v, d: d)*] else [#f(v, d: d)] }
+// The rule's top 5% is a random draw from its tied users: expected counts.
+#let flag5 = cm("pca").TP + cm("pca").FP
+#let rule-tp = S.rule_precision * flag5
 #let ranked = methods.keys().sorted(key: m => -main(m, "PR-AUC"))
 #tbl(
   columns: (1fr,) + (auto,) * 10, align: (left,) + (center,) * 10, size: 7.8pt, inset: (x: 3.6pt, y: 3.4pt), label: <tab-main>,
-  caption: [Test results of the nine tuned methods on all features, sorted by PR-AUC; best value of each column in bold (for the time, lower is better). P, R: precision and recall. Accuracy, P, R and F1 are for flagging the top 5%. Time is fitting plus scoring, for all three seeds where an ensemble is used.],
+  caption: [Test results of the nine tuned methods on all features, sorted by PR-AUC; best value of each column in bold (for the time, lower is better). P, R: precision and recall. Accuracy, P, R and F1 are for flagging the top 5%. Time is fitting plus scoring, for all three seeds where an ensemble is used. The rule gives all the users it flags the same score, so its top 1% and 5% are expected values over random tie-breaking.],
   head([Method], [PR-AUC], [95% interval], [ROC-AUC], [P\@1%], [P\@5%], [R\@5%], [F1], [Accur.], [Silh.], [Time (s)]),
   ..for m in ranked {
     let n = methods.at(m)
@@ -556,8 +568,8 @@ Three single fits with different seeds give a validation PR-AUC of #stab("ifores
   table.hline(stroke: 0.8pt + accent),
   [_Consensus of the nine_ (@sec-agree)], f(consensus.at("PR-AUC")), [–], f(consensus.at("ROC-AUC")), f(consensus.at("precision@1%"), d: 2), f(consensus.at("precision@5%"), d: 2),
   f(consensus.at("recall@5%"), d: 2), f(consensus.at("F1 (top 5%)"), d: 2), f(consensus.at("accuracy (top 5%)")), [–], [–],
-  [_Rule: auto-renewal off_ (@sec-rule)], f(rule.at("PR-AUC")), [–], f(rule.at("ROC-AUC")), f(rule.at("precision@1%"), d: 2), f(rule.at("precision@5%"), d: 2),
-  f(rule.at("recall@5%"), d: 2), f(rule.at("F1 (top 5%)"), d: 2), f(rule.at("accuracy (top 5%)")), [–], [–],
+  [_Rule: auto-renewal off_ (@sec-rule)], f(rule.at("PR-AUC")), [–], f(rule.at("ROC-AUC")), f(S.rule_precision, d: 2), f(S.rule_precision, d: 2),
+  f(rule-tp / S.test_churners, d: 2), f(2 * rule-tp / (flag5 + S.test_churners), d: 2), f(1 - (flag5 + S.test_churners - 2 * rule-tp) / S.test_users), [–], [–],
   [_Random ranking_], f(base), [–], [0.500], f(base, d: 2), f(base, d: 2), [0.05], f(val(st("Main (test)"), "Baseline: random ranking (expected)", "F1 (top 5%)"), d: 2),
   f(val(st("Main (test)"), "Baseline: random ranking (expected)", "accuracy (top 5%)")), [–], [–],
   [_Predict "no churn" for all_], [–], [–], [–], [–], [–], [–], [–], f(1 - base), [–], [–],
@@ -575,10 +587,9 @@ group, and DBSCAN and LOF come last.
     align(left)[
       #set text(size: 9.6pt)
       #takeaway[
-        *Why does a linear method win?* The churn-related anomalies are mostly unusual contracts (@sec-kinds): a long plan, few transactions,
-        no auto-renewal. SPE measures exactly this kind of break in the usual correlations. The autoencoder uses the same principle,
-        but its extra flexibility brings no gain, so the relevant structure is probably mostly linear.
-        Methods that judge each feature separately (z-score) or by local density (LOF, DBSCAN) are the weakest.
+        *Why does PCA win on churn?* A likely explanation: the kept components mostly describe listening, profile and the length of the payment history. Unusual contract
+        values are poorly represented and end up in the residual, that is, in the SPE. In the 10-component PCA of @sec-dbscan the components explain only #pc(r2("log__last_plan_days")) of the variance of the
+        last plan length and #pc(r2("lin__last_auto_renew")) of that of auto-renewal. The autoencoder uses the same principle, and its extra flexibility brings no gain.
       ]
     ],
   ),
@@ -630,8 +641,8 @@ chart, PCA has a power of #pc(cm("pca").TP / S.test_churners, d: 1) at a false-a
 *Without payment features little of the churn signal is left*: PR-AUC #span(bt, "PR-AUC") and ROC-AUC #span(bt, "ROC-AUC", d: 2). What is left comes mainly from the profile, since listening alone ranks churners at random (@tab-ablation). The detectors do find behavioural anomalies, but these say little about churn, as the exploratory analysis suggested.
 
 *A one-line rule is hard to beat.* "Auto-renewal is off" flags #pc(S.rule_flags, d: 1) of the test users, of whom #pc(S.rule_precision, d: 1) churn, and reaches a PR-AUC of #f(rule.at("PR-AUC")), above every detector. The rule uses what the
-labels taught us in the exploratory analysis, while the detectors never see a label in training. They have the purer top of the list (precision\@1% of #p1("ae") for the autoencoder and #p1("pca") for PCA, against
-#f(rule.at("precision@1%"), d: 2)). The lesson is that anomaly detection does not replace a churn model. Its value lies in finding what nobody asked about.
+labels taught us in the exploratory analysis, while the detectors never see a label in training. At the top of the list the rule is strong too: the users it flags are tied, and #pc(S.rule_precision) of any random part of them churn on average. The autoencoder (precision\@1% #p1("ae"), 95% interval #p1ci("ae")) and PCA (#p1("pca"), #p1ci("pca")) are not
+clearly better, and the other seven methods are worse. Only the consensus of all nine (@sec-agree) has a clearly purer top 1% (#f(consensus.at("precision@1%"), d: 2)). The lesson is that anomaly detection does not replace a churn model. Its value lies in finding what nobody asked about.
 
 == Do the methods agree? <sec-agree>
 
@@ -659,7 +670,7 @@ labels taught us in the exploratory analysis, while the detectors never see a la
 ) <fig-agree>
 
 The methods order users alike but disagree on the extremes (@fig-agree). The median Spearman correlation is #f(N.pairs.spearman.median, d: 2), with a maximum of #f(N.pairs.spearman.max, d: 2) between the z-score and the GMM. Yet the median overlap of the
-top-1% sets is only #f(N.pairs.jaccard.median, d: 2). LOF differs most from the others, because it compares a user with the neighbourhood rather than with the whole population.
+top-1% sets is only #f(N.pairs.jaccard.median, d: 2). LOF ranks all users most differently, because it divides by the density of the user's own neighbours: even with a large $k$, a user in an evenly sparse region is not flagged. Among the top 1%, however, it overlaps with PCA more than any other method (#f(val(ja, methods.lof, methods.pca), d: 2)).
 
 This disagreement is useful. The *consensus score*, the mean percentile rank over the nine methods, reaches a PR-AUC of #f(consensus.at("PR-AUC")), level with PCA, and the highest precision\@1%, #f(consensus.at("precision@1%"), d: 2). It does so without anyone having to know in advance which method is best.
 Agreement is also a measure of confidence (@tab-votes): the churn rate climbs from #pc(votes(0), d: 1) when no method flags a user to #pc(votes(5), d: 1) with five and #pc(votes(8), d: 1) with eight. The drop at nine rests on
@@ -693,8 +704,14 @@ Without these users no method's PR-AUC changes by more than #f(calc.max(..sens.m
 *Procedure.* Each fitted detector scores all #int(S.users) users. The 1% with the highest consensus score, #int(n-flagged) users, are our anomalies. We group them with K-means, which assigns each user to the nearest of $k$
 centres and moves the centres to the mean of their users until nothing changes. Groups are described with the original features and with fixed, readable _signs_, such as "a day with more than 24 h logged". Churn plays no part in forming the groups.
 
+// Flagged users with a day above 20 h: all in kind 1, so the rest of that kind follows by subtraction.
+#let heavy = sign("heavy day (> 20 h)", "flagged users")
+#let heavy-churn = sign("heavy day (> 20 h)", "churn rate")
+#assert(calc.abs(kindsign("heavy day (> 20 h)", 1) * kind("users", 1) - heavy) < 1)
+#let rest = kind("users", 1) - heavy
+#let rest-churn = (kind("churn rate", 1) * kind("users", 1) - heavy-churn * heavy) / rest
 #let km = st("K-means silhouette on flagged users").rows
-*Grouping.* The silhouette prefers two groups (#f(km.at(0).silhouette, d: 2)): a large one, and a smaller one of barely active users. Because the large group mixes contract and listening anomalies, we also use the best finer split, $k$ = 4. Its silhouette is low (#f(km.at(2).silhouette, d: 2)), so @tab-kinds should be read as a description of overlapping types, not as sharp clusters.
+*Grouping.* The silhouette prefers two groups (#f(km.at(0).silhouette, d: 2)): a large one, and a smaller one of barely active users. Because the large group mixes contract and listening anomalies, we also split more finely. We searched $k$ = 4 to 8 for small kinds and took the best of these, $k$ = 4. Its silhouette is low (#f(km.at(2).silhouette, d: 2), against #f(km.at(1).silhouette, d: 2) for $k$ = 3), so @tab-kinds should be read as a description of overlapping types, not as sharp clusters.
 
 #tbl(
   columns: (1.5fr, 1fr, 1fr, 1fr, 1fr, 1fr), align: (left,) + (center,) * 5, label: <tab-kinds>,
@@ -715,6 +732,7 @@ centres and moves the centres to the mean of their users until nothing changes. 
     line([Skip ratio], "skip_ratio", x => f(x, d: 2))
     line([Transactions], "n_transactions", x => f(x, d: if calc.fract(x) == 0 or x > 20 { 0 } else { 1 }))
     line([Length of last plan (days)], "last_plan_days", x => f(x, d: 0))
+    share([Share: last plan > 30 days], "long last plan (> 30 days)")
     share([Share: auto-renewal off], "auto-renew off")
     share([Share: ≥ 3 payment methods], ">= 3 payment methods")
     share([Share: a day above 20 h], "heavy day (> 20 h)")
@@ -723,19 +741,20 @@ centres and moves the centres to the mean of their users until nothing changes. 
   },
 )
 
-+ *Contract anomalies* hold long one-off plans without auto-renewal, often with several payment methods. They listen somewhat less than the users who are not flagged. They churn most, which explains much of the link between anomalies and churn.
++ *Contract anomalies* hold long one-off plans without auto-renewal, often with several payment methods. They listen somewhat less than the users who are not flagged, and as a group they churn most.
 + *Extreme listeners and corrupt logs* listen for more than six hours on a median day. Many have days above 20 hours, a quarter have impossible days, and more than a quarter replay few songs: bots, shared accounts,
-  devices left playing, or logger faults.
+  devices left playing, or logger faults. *This group mixes two populations.* All #int(heavy) flagged users with a day above 20 hours are in it, and only #pc(heavy-churn) of them churn. The other #int(rest) churn at about #pc(rest-churn),
+  more than the contract anomalies. Since #pc(kindsign("long last plan (> 30 days)", 1)) of the group have a last plan of more than 30 days and #pc(kindsign("auto-renew off", 1)) have auto-renewal off, contracts are the likely reason here too. The truly extreme listeners mostly stay.
 + *Barely active users* appear on about one day and listen for a few minutes.
 + *One-day skippers* open the application once, skip every song and leave. Most of them renew all the same.
 
-#figure(kind: image, part("char_tsne"), caption: [t-SNE map of the #int(n-flagged) flagged users and 4,000 others. Left: the two K-means groups. Right: the same map coloured by churn.]) <fig-tsne>
+#figure(kind: image, part("char_tsne"), caption: [t-SNE map of the #int(n-flagged) flagged users and 4,000 others. Left: the two K-means groups, the large one in blue and the barely active users in orange; users who are not flagged in grey. Right: the same map with churners in orange.]) <fig-tsne>
 
 *The map.* t-SNE @tsne places users in two dimensions so that neighbours stay neighbours; distances between far-apart groups have no meaning. In @fig-tsne a dense group of flagged users at the bottom consists almost only of churners, most likely the contract anomalies.
 The flagged group at the right edge mostly renews. Churners also appear all over the grey area of unflagged users: many people who leave are not unusual at all, and this limits what any detector can reach on churn.
 
 *Signs explain, but do not replace, the detectors.* #pc(S.sign_flagged, d: 1) of the flagged users show at least one sign, so nearly every flag can be explained in words. But #pc(S.sign_others) of the other users show one too, so the signs alone would flag most of the population.
-Churn differs strongly between signs: #pc(sign("long last plan (> 30 days)", "churn rate")) with a long last plan and #pc(sign("auto-renew off", "churn rate")) with auto-renewal off, but only #pc(sign("corrupt day (> 24 h logged)", "churn rate")) with corrupt days. A corrupt log is an engineering problem, not a sign of an unhappy customer.
+Among the flagged users, churn differs strongly between signs: #pc(sign("long last plan (> 30 days)", "churn rate")) with a long last plan and #pc(sign("auto-renew off", "churn rate")) with auto-renewal off, but only #pc(sign("corrupt day (> 24 h logged)", "churn rate")) with corrupt days. A corrupt log is an engineering problem, not a sign of an unhappy customer.
 
 *Caution.* #pc(S.short_flagged) of the flagged users have fewer than five active days, against #pc(S.short_others) of the others, so part of "unusual" means "hardly observed". In the repeat run the four kinds and their order by size were the same, but the churn rate of the
 extreme listeners moved from #pc(kind("churn rate", 1)) to #pc(val(N.repeat.at("Finer cluster profile"), "churn rate", "cluster 1")). Its exact value should not be relied on.
@@ -792,7 +811,7 @@ A monitoring system must rescore millions of users. We timed the fit of each tun
 
 #figure(
   kind: image,
-  grid(columns: (1.1fr, 0.9fr), gutter: 12pt, align: horizon,
+  grid(columns: (1.45fr, 1fr), gutter: 8pt, align: horizon,
     part("bonus_scalability"),
     {
       set text(size: 8pt)
@@ -815,7 +834,7 @@ The best churn detector, PCA, is also among the fastest: about #f(val(st("Scalab
 
 *1. Can unusual subscribers be found, and which method is best?* Yes. Anomalies of a known type are separated from real users with a mean ROC-AUC of #span(ij, "mean", d: 2). We choose *PCA with the SPE statistic* as the best single method, for four reasons: it has the highest PR-AUC on churn, and its
 interval lies above all others; it is close to the best on the injected anomalies (mean ROC-AUC #inj("pca", "mean") against #inj("lof", "mean") for LOF); it is deterministic, whereas the networks and mixtures depend on the seed; and it fits in under a second. Its weakness is that it is sensitive to the number of components. More
-complex models did not help: neither the autoencoder nor Deep SVDD beat it.
+complex models did not help on churn: neither the autoencoder nor Deep SVDD beat it. On the injected anomalies Deep SVDD is level with it (#f(val(ij, methods.svdd, "mean")) against #f(val(ij, methods.pca, "mean"))).
 
 *2. What kinds of anomalies are there?* Contract anomalies, extreme listeners and corrupt logs, barely active users, and one-day skippers (@sec-kinds).
 
@@ -823,15 +842,16 @@ complex models did not help: neither the autoencoder nor Deep SVDD beat it.
 
 == Practical recommendations for KKBox
 
-- *Run a small team of detectors, not one.* Use PCA-SPE as the main detector; add LOF, which is best on the injected kinds and disagrees most with the others; and add the GMM, which is fast, catches bots, payment irregulars and data errors, and shares little of PCA's top 1% (Jaccard #f(val(ja, methods.gmm, methods.pca), d: 2)).
+- *Run a small team of detectors, not one.* Use PCA-SPE as the main detector; add LOF, which is best on the injected kinds, heavy skippers included; and add the GMM, which is fast, catches bots, payment irregulars and data errors, and shares little of PCA's top 1% (Jaccard #f(val(ja, methods.gmm, methods.pca), d: 2)).
 - *Use agreement as the alarm level.* A user flagged by many methods deserves attention first.
-- *Send each kind to the right team.* Contract anomalies go to retention, ideally before the long plan ends; corrupt days go to engineering; extreme listeners go to fraud detection or, if genuine, to a loyalty programme; barely active users get help with their first steps.
+- *Send each kind to the right team.* Any flagged user with an unusual contract goes to retention, ideally before the long plan ends; corrupt days go to engineering; users with days above 20 hours, who mostly stay, go to fraud detection or, if genuine, to a loyalty programme; barely active users get help with their first steps.
 - *For churn itself, start from auto-renewal.* One rule on this field beats every detector on PR-AUC. Encouraging users to switch it on is a natural intervention to test, but our data shows an association, not that it would cause fewer users to leave.
 
 == Unsuccessful attempts
 
 Most of the work went into getting the data right. @tab-attempts lists what failed and what we learned from it.
 
+#let leak-max = calc.max(..st("Leak-free vs leaky (test)").rows.map(r => r.at("leaky PR-AUC") - r.at("leak-free PR-AUC")))
 #let first(m) = f(val(N.first.at("Main (test)"), methods.at(m), "PR-AUC"))
 #tbl(
   columns: (1fr, 1.5fr, 1.35fr), label: <tab-attempts>, caption: [Attempts that failed or were replaced.],
@@ -849,14 +869,16 @@ Most of the work went into getting the data right. @tab-attempts lists what fail
 
 - *Churn is a proxy.* It measures only one consequence of being unusual. The injected anomalies are independent of it, but they reflect our own idea of what an anomaly looks like.
 - *Tuning used labels.* The settings, including PCA's number of components, were chosen by validation PR-AUC. In a deployment without labels the results would probably be somewhat lower.
+- *The test split is not untouched.* Earlier versions of the pipeline (@tab-attempts) were scored on the same test users, although no setting was chosen on them.
 - *A short window.* Listening is observed for a median of #f(S.observed_days, d: 0) days in a single month, so seasonal effects and slow changes are invisible.
 - *Subsamples.* LOF, DBSCAN, the GMM and the One-Class SVM are fitted on part of the training data.
 - *Uncertainty.* A PR-AUC on the test split is uncertain by about ±#f(calc.min(..half))–#f(calc.max(..half)), and precision\@1% rests on 286 users, so neighbours in the ranking should not be separated.
 
 == Conclusion
 
-Unusual subscribers can be found, explained in plain words and sorted by confidence without any label for training. A simple linear method, long used to monitor industrial processes, did this better than deep networks on our data. The largest changes in our results
-came not from the choice of model but from two data errors, a leak and a scaling mistake. An anomaly detector that looks too good deserves the same suspicion as the users it flags.
+Unusual subscribers can be found, explained in plain words and sorted by confidence without any label for training. A simple linear method, long used to monitor industrial processes, lines up with churn better than deep networks on our data. But the largest change in our results
+came not from the choice of model but from a data error: the leak moved the PR-AUC by up to #f(leak-max, d: 2), while the best and the worst model differ by #f(main("pca", "PR-AUC") - main("lof", "PR-AUC"), d: 2). A scaling mistake
+had smaller effects, yet it changed which method came first. An anomaly detector that looks too good deserves the same suspicion as the users it flags.
 
 #heading(numbering: none)[References]
 #set text(size: 8.8pt)
