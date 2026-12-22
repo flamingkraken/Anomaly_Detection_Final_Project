@@ -53,7 +53,8 @@
 #let fit(k, d: 1) = f(val(st("Scalability slopes"), k, "seconds at 85,737"), d: d)
 #let lk(m, c) = f(val(st("Leak-free vs leaky (test)"), methods.at(m), c))
 #let sd(m) = f(val(st("Seed stability (validation)"), methods.at(m), "('val PR-AUC', 'std')"))
-#let rep(m, c) = f(val(N.repeat.at("Main (test)"), methods.at(m), c))
+#let rep(m, c) = f(val(N.repeat.main, methods.at(m), c))
+#let spe(k, c) = val(N.eda.spe, k, c)
 #let cm(m) = N.confusion.at(methods.at(m))
 
 #block(inset: (x: 1.1em, y: 0.8em), fill: rgb("#f4f6f9"), width: 100%)[
@@ -260,7 +261,9 @@ So we must expect that a detector of unusual _listening_ says little about churn
   ..extreme([Length of last plan (days)], "last_plan_days", [a one-off contract]),
 )
 
-Before any model, single features already show anomalies (@tab-extreme). The typical user is easy to describe: at least 75% of users have a last plan of at most 30 days, one payment method, no free transaction and no day
+#figure(kind: image, part("eda_outliers"), caption: [Left: box plots _with_ outliers; every point lies more than 1.5 IQR from the box. Right: the share of users with each rare event or value.]) <fig-outliers>
+
+Before any model, single features already show anomalies (@tab-extreme, @fig-outliers). The typical user is easy to describe: at least 75% of users have a last plan of at most 30 days, one payment method, no free transaction and no day
 above 20 hours. The extremes lie far from this, in listening as well as in payments. But this view takes one feature at a time. It misses a user whose values are each ordinary but odd together,
 and it does not say how to weigh a long plan against a night of non-stop music. For that we need the detectors. They later confirm several of these signs: a day above 20 hours occurs for
 #pc(val(st("Finer clusters: signs"), "heavy day (> 20 h)", "flagged")) of the users they flag and #pc(val(st("Finer clusters: signs"), "heavy day (> 20 h)", "not flagged"), d: 1) of the others, and a last plan of more than 30 days for #pc(val(st("Finer clusters: signs"), "long last plan (> 30 days)", "flagged")) and #pc(val(st("Finer clusters: signs"), "long last plan (> 30 days)", "not flagged")) (@sec-kinds).
@@ -533,7 +536,7 @@ $c$ is the mean of meaningful representations. Training stops when the held-out 
 
 #let svrep(epochs) = f(N.repeat.search_svdd.rows.find(r => r.rep_dim == 32 and r.lr == 0.001 and r.pretrain_epochs == epochs).at("val PR-AUC"))
 *Hyperparameters.* Pretraining helped in both of our runs: with the same network, validation PR-AUC is #grid-pr("search_svdd", rep_dim: 32, lr: 0.001, pretrain_epochs: 20) with it and
-#grid-pr("search_svdd", rep_dim: 32, lr: 0.001, pretrain_epochs: 0) without (repeat run: #svrep(20) and #svrep(0)). The largest output size, 32, is best. But the seed matters as much, with a standard deviation of #sd("svdd") over three seeds, so differences between the settings are not reliable.
+#grid-pr("search_svdd", rep_dim: 32, lr: 0.001, pretrain_epochs: 0) without (repeat run: #svrep(20) and #svrep(0)). The largest output size, 32, is best. But the seed matters too: the standard deviation of the chosen setting over three seeds is #sd("svdd") here and #f(val(N.repeat.at("Seed stability (validation)"), methods.svdd, "('val PR-AUC', 'std')")) in the repeat run, so differences between the settings are not reliable.
 
 #let col = st("SVDD collapse stats (test)").rows
 #figure(
@@ -541,7 +544,7 @@ $c$ is the mean of meaningful representations. Training stops when the held-out 
   grid(
     columns: (1fr, 1fr), gutter: 10pt, align: horizon,
     part("m4_deep_svdd", l: 0, r: 0.33), part("m4_deep_svdd", l: 0.67, r: 1),
-    part("m4_deep_svdd", l: 0.335, r: 0.665),
+    part("m4_deep_svdd", l: 0.328, r: 0.665),
     {
       set text(size: 8.2pt)
       table(
@@ -556,7 +559,7 @@ $c$ is the mean of meaningful representations. Training stops when the held-out 
   caption: [Deep SVDD. Top left: the loss, i.e. the mean squared distance to the centre. Top right: test scores by class. Bottom left: learned representation of 10,000 test users (first two principal components); the red cross is the centre. Bottom right: the collapse check on the test users.],
 ) <fig-svdd>
 
-*Result.* Test PR-AUC #pr("svdd"), rank six of nine: slightly below its shallow relative, the One-Class SVM (#pr("svm")), and well below PCA and the autoencoder.
+*Result.* Test PR-AUC #pr("svdd"), rank seven of nine: below its shallow relative, the One-Class SVM (#pr("svm")), and well below PCA and the autoencoder. In the repeat run it reached #rep("svdd", "PR-AUC"), rank six.
 
 *Why it disappoints.* @fig-svdd shows the reason. The loss falls by several orders of magnitude, and at the end the average test user lies within #pc(calc.max(..col.map(r => r.at("distance / norm of c"))), d: 2) of the centre's norm.
 The safeguards rule out the exact collapse, but the representation shrinks almost to a point. The remaining tiny distances still carry
@@ -569,8 +572,9 @@ users outside a learned radius and therefore stops pulling on those already insi
 == Stability across random seeds
 
 #let stab(m, c) = f(val(st("Seed stability (validation)"), methods.at(m), "('val PR-AUC', '" + c + "')"))
+#let stab2(m, c) = f(val(N.repeat.at("Seed stability (validation)"), methods.at(m), "('val PR-AUC', '" + c + "')"))
 Three single fits with different seeds give a validation PR-AUC of #stab("iforest", "min")–#stab("iforest", "max") for the Isolation Forest,
-#stab("gmm", "min")–#stab("gmm", "max") for the GMM and #stab("svdd", "min")–#stab("svdd", "max") for Deep SVDD. LOF, DBSCAN, the One-Class SVM and the autoencoder vary by a standard deviation of at most
+#stab("gmm", "min")–#stab("gmm", "max") for the GMM and #stab("svdd", "min")–#stab("svdd", "max") for Deep SVDD (#stab2("svdd", "min")–#stab2("svdd", "max") in the repeat run). LOF, DBSCAN, the One-Class SVM and the autoencoder vary by a standard deviation of at most
 #f(calc.max(..("lof", "db", "svm", "ae").map(m => val(st("Seed stability (validation)"), methods.at(m), "('val PR-AUC', 'std')")))), and the z-score and PCA do not depend on the seed at all. A difference of a few hundredths between two single fits therefore means nothing, which is why we use ensembles for the unstable methods.
 
 = Results and comparison <sec-results>
@@ -604,10 +608,11 @@ Three single fits with different seeds give a validation PR-AUC of #stab("ifores
   [_Predict "no churn" for all_], [–], [–], [–], [–], [–], [–], [–], f(1 - base), [–], [–],
 )
 
+#let spe-skip = ("completion_ratio", "secs_per_play", "skip_ratio").map(k => spe(k, "share of SPE (flagged)")).sum()
 *PCA-SPE is the best single detector* (@tab-main). The intervals are 95% bootstrap intervals from 1,000 resamples of the test users (@fig-boot). PCA's interval lies above every other method's. In the
 paired comparison, on the same resamples, the autoencoder's PR-AUC is lower by #f(-S.diff) (95% interval #f(-S.diff_high) to #f(-S.diff_low)).
-The autoencoder, the Isolation Forest and the GMM overlap and share second place. The One-Class SVM, Deep SVDD and the z-score form a third
-group, and DBSCAN and LOF come last.
+The autoencoder, the Isolation Forest and the GMM overlap and share second place. The One-Class SVM and the z-score overlap as
+well and form a third group. Deep SVDD follows, and DBSCAN and LOF come last.
 
 #figure(
   kind: image,
@@ -616,9 +621,9 @@ group, and DBSCAN and LOF come last.
     align(left)[
       #set text(size: 9.6pt)
       #takeaway[
-        *Why does PCA win on churn?* A likely explanation: the kept components mostly describe listening, profile and the length of the payment history. Unusual contract
-        values are poorly represented and end up in the residual, that is, in the SPE. In the 10-component PCA of @sec-dbscan the components explain only #pc(r2("log__last_plan_days")) of the variance of the
-        last plan length and #pc(r2("lin__last_auto_renew")) of that of auto-renewal. The autoencoder uses the same principle, and its extra flexibility brings no gain.
+        *Why does PCA win on churn?* The SPE is a sum over the features, so we split it for the top 1% of the test users. #pc(spe-skip) of it comes from three views of skipping (completion ratio, seconds per play, skip ratio), which the components
+        normally explain well: these users break the usual pattern. Another #pc(spe("last_plan_days", "share of SPE (flagged)") + spe("n_free_txn", "share of SPE (flagged)")) comes from plan length and free transactions, which the components barely represent (about a quarter of the variance).
+        The contract part is the likely link to churn: flagged users with a long plan churn far more often (#pc(sign("long last plan (> 30 days)", "churn rate"))) than heavy skippers (#pc(sign("heavy skipper (skip ratio > 0.5)", "churn rate"))).
       ]
     ],
   ),
@@ -629,8 +634,8 @@ group, and DBSCAN and LOF come last.
 
 #figure(kind: image, part("cmp_roc_pr"), caption: [ROC (left) and precision-recall curves (right) on the test split. AP is the PR-AUC.]) <fig-roc>
 
-The ROC curves lie close together (@fig-roc): the seven best methods have a ROC-AUC between #roc("svdd") and #roc("pca"). The precision-recall curves separate the methods, and they do so at the
-_top_ of the ranking. PCA's precision climbs to about 0.5 at 10–20% recall, whereas the z-score, LOF and DBSCAN stay at about 0.25 or below. Beyond 40% recall the better methods merge. A user of the system would notice
+The ROC curves lie close together (@fig-roc): the six best methods have a ROC-AUC between #roc("mad") and #roc("pca"). The precision-recall curves separate the methods, and they do so at the
+_top_ of the ranking. PCA's precision climbs to about 0.5 at 10–20% recall, whereas the z-score, Deep SVDD, LOF and DBSCAN stay at about 0.25 or below. Beyond 40% recall the better methods merge. A user of the system would notice
 only the top, which is why PR-AUC and precision\@1% are our main metrics.
 
 == Confusion matrices and the trade-off between metrics
@@ -704,9 +709,10 @@ clearly better, and the other seven methods are worse. Only the consensus of all
 The methods order users alike but disagree on the extremes (@fig-agree). The median Spearman correlation is #f(N.pairs.spearman.median, d: 2), with a maximum of #f(N.pairs.spearman.max, d: 2) between the z-score and the GMM. Yet the median overlap of the
 top-1% sets is only #f(N.pairs.jaccard.median, d: 2). LOF ranks all users most differently, because it divides by the density of the user's own neighbours: even with a large $k$, a user in an evenly sparse region is not flagged. Among the top 1%, however, it overlaps with PCA more than any other method (#f(val(ja, methods.lof, methods.pca), d: 2)).
 
-This disagreement is useful. The *consensus score*, the mean percentile rank over the nine methods, reaches a PR-AUC of #f(consensus.at("PR-AUC")), level with PCA, and the highest precision\@1%, #f(consensus.at("precision@1%"), d: 2). It does so without anyone having to know in advance which method is best.
-Agreement is also a measure of confidence (@tab-votes): the churn rate climbs from #pc(votes(0), d: 1) when no method flags a user to #pc(votes(5), d: 1) with five and #pc(votes(8), d: 1) with eight. The drop at nine rests on
-#str(calc.round(votes(9, c: "users"))) users and is within its interval.
+#let rep-nine = N.repeat.at("Churn rate by number of methods flagging (top 5%)").rows.at(9)
+This disagreement is useful. The *consensus score*, the mean percentile rank over the nine methods, reaches a PR-AUC of #f(consensus.at("PR-AUC")), close to PCA, and the highest precision\@1%, #f(consensus.at("precision@1%"), d: 2). It does so without anyone having to know in advance which method is best.
+Agreement is also a measure of confidence (@tab-votes): the churn rate climbs from #pc(votes(0), d: 1) when no method flags a user to #pc(votes(5), d: 1) with five and #pc(votes(8), d: 1) with eight. It falls again for the
+#str(calc.round(votes(9, c: "users"))) users flagged by all nine (#pc(votes(9)), and in the repeat run #pc(rep-nine.churn_rate) of #calc.round(rep-nine.users)). Few users are behind this, but it appears in both runs, so full agreement marks the most unusual users, not the likeliest churners.
 
 #let vt = st("Churn rate by number of methods flagging (top 5%)").rows
 #tbl(
@@ -728,7 +734,7 @@ Without these users no method's PR-AUC changes by more than #f(calc.max(..sens.m
 
 *Short histories.* Users with fewer than five active days are hardly observed. On the #pc(S.long_test) of test users with at least five, every method's PR-AUC is _higher_; PCA reaches #f(val(long, methods.pca, "PR-AUC (>= 5 active days)")) against a random #f(val(long, methods.pca, "random (>= 5 active days)")). The results do not rest on short histories.
 
-*Repetition.* An identical second run on another Kaggle machine reproduced seven methods exactly. The two neural networks moved slightly: the autoencoder to a PR-AUC of #rep("ae", "PR-AUC") and Deep SVDD to #rep("svdd", "PR-AUC"). No conclusion depends on differences this small.
+*Repetition.* An earlier run of the same detectors on another Kaggle machine gave exactly the same results for seven methods. The two neural networks differ: there the autoencoder has a PR-AUC of #rep("ae", "PR-AUC") (here #pr("ae")) and Deep SVDD one of #rep("svdd", "PR-AUC") (here #pr("svdd")). Deep SVDD changes places with the z-score; the order of the other methods and our conclusions stay the same.
 
 #let n-flagged = range(4).map(c => kind("users", c)).sum()
 = Who are the anomalies? <sec-kinds>
@@ -778,10 +784,10 @@ centres and moves the centres to the mean of their users until nothing changes. 
 )
 
 + *Contract anomalies* hold long one-off plans without auto-renewal, often with several payment methods. They listen somewhat less than the users who are not flagged, and as a group they churn most.
-+ *Extreme listeners and corrupt logs* listen for more than six hours on a median day. Many have days above 20 hours, a quarter have impossible days, and more than a quarter replay few songs: bots, shared accounts,
++ *Extreme listeners and corrupt logs* listen for more than eight hours on a median day. More than half have days above 20 hours, #pc(kindsign("corrupt day (> 24 h logged)", 1)) have impossible days, and #pc(kindsign("looping (unique-song ratio < 0.3)", 1)) replay few songs: bots, shared accounts,
   devices left playing, or logger faults. *This group mixes two populations.* All #int(heavy) flagged users with a day above 20 hours are in it, and only #pc(heavy-churn) of them churn. The other #int(rest) churn at about #pc(rest-churn),
   about as much as the contract anomalies (repeat run: #pc(rep-heavy("churn rate")) and #pc(rep-rest-churn)). Since #pc(kindsign("long last plan (> 30 days)", 1)) of the group have a last plan of more than 30 days and #pc(kindsign("auto-renew off", 1)) have auto-renewal off, contracts are the likely reason here too. The truly extreme listeners mostly stay.
-+ *Barely active users* appear on about one day and listen for a few minutes.
++ *Barely active users* appear on one or two days and listen for a few minutes.
 + *One-day skippers* open the application once, skip every song and leave. Most of them renew all the same.
 
 #figure(kind: image, part("char_tsne"), caption: [t-SNE map of the #int(n-flagged) flagged users and 4,000 others. Left: the two K-means groups, the large one in blue and the barely active users in orange; users who are not flagged in grey. Right: the same map with churners in orange.]) <fig-tsne>
@@ -836,7 +842,7 @@ Churn cannot tell us whether a detector finds _behavioural_ anomalies. We theref
 *Every method separates the injected users well on average*, with a mean ROC-AUC of #span(ij, "mean", d: 2) (@fig-inj). But each has a blind spot, and the ranking differs from the one on churn:
 - *LOF, last on churn, is first here*, and it catches #caught("lof", "mean") of the injected users.
 - *The Isolation Forest, third on churn, is the weakest.* At its threshold it catches only #caught("iforest", "data error") of data errors and #caught("iforest", "super-fan") of super-fans. A likely reason is that these differ from normal in a few features only, which a tree that splits on random features rarely picks.
-- *Heavy skippers* escape the z-score, the autoencoder and partly Deep SVDD, the Isolation Forest and the GMM. Real one-day skippers exist in the training data (@sec-kinds), so such values are not new to these models.
+- *Heavy skippers* escape the z-score, the autoencoder and partly the Isolation Forest and the GMM. Real one-day skippers exist in the training data (@sec-kinds), so such values are not new to these models.
 - *PCA* does well on both tasks: first on churn, and here close to the best (#inj("pca", "mean") against #inj("lof", "mean")).
 
 A detector that is good at predicting churn is thus not necessarily good at finding unusual users. Had we evaluated on churn alone, we would have discarded LOF.
@@ -870,7 +876,7 @@ The best churn detector, PCA, is also among the fastest: about #f(val(st("Scalab
 
 *1. Can unusual subscribers be found, and which method is best?* Yes. Anomalies of a known type are separated from real users with a mean ROC-AUC of #span(ij, "mean", d: 2). We choose *PCA with the SPE statistic* as the best single method, for four reasons: it has the highest PR-AUC on churn, and its
 interval lies above all others; it is close to the best on the injected anomalies (mean ROC-AUC #inj("pca", "mean") against #inj("lof", "mean") for LOF); it is deterministic, whereas the networks and mixtures depend on the seed; and it fits in under a second. Its weakness is that it is sensitive to the number of components. More
-complex models did not help on churn: neither the autoencoder nor Deep SVDD beat it. On the injected anomalies Deep SVDD is level with it (#f(val(ij, methods.svdd, "mean")) against #f(val(ij, methods.pca, "mean"))).
+complex models did not help on churn: neither the autoencoder nor Deep SVDD beat it. On the injected anomalies Deep SVDD is slightly ahead of it (#f(val(ij, methods.svdd, "mean")) against #f(val(ij, methods.pca, "mean"))).
 
 *2. What kinds of anomalies are there?* Contract anomalies, extreme listeners and corrupt logs, barely active users, and one-day skippers (@sec-kinds).
 
@@ -914,7 +920,7 @@ Most of the work went into getting the data right. @tab-attempts lists what fail
 
 - *Ask when each value was known.* Our first results were good because the features contained the outcome. High scores raised the suspicion, but only the dates of the transactions proved it.
 - *Look at the numbers that enter the model, not only at the code.* The scaling mistake was easy to see in the spread of the inputs (@sec-prep), once we looked.
-- *Repeat before believing.* With one seed, Deep SVDD ranges from #stab("svdd", "min") to #stab("svdd", "max") on validation, so one lucky run would have put it level with PCA.
+- *Repeat before believing.* Single fits of Deep SVDD range from #stab("svdd", "min") to #stab("svdd", "max") on validation in one run and from #stab2("svdd", "min") to #stab2("svdd", "max") in the other. One lucky fit would have put it level with PCA.
 - *Compare with a simple rule.* "Auto-renewal is off" beats all nine detectors on churn. Without this comparison we would have overrated them.
 - *Do not judge on one yardstick.* On churn alone we would have dropped LOF, which is the best method on the injected anomalies.
 
@@ -939,7 +945,7 @@ had smaller effects, yet it changed which method came first.
 The code is in the accompanying notebook, `anomaly_detection.ipynb`, and in the Python package `src/`, at #link("https://github.com/flamingkraken/Anomaly_Detection_Final_Project"). All results here come from one run of the whole notebook on Kaggle (commit #raw(N.run), seed 42), on the
 original competition data. The figures are the images of that run, some of them cropped to the panels discussed. The numbers in the text and tables are read by a script from the outputs of that run. The only exceptions are approximate values read off a chart ("about") and the churn rate of the discarded database sample, which comes from an earlier run. In line with the competition rules, neither the data nor any user ID is included.
 
-*Remaining differences between machines.* The features, the split and seven of the nine methods are identical in every run. The two neural networks run on one thread in double precision with fixed seeds, but still differ slightly between processors.
+*Remaining differences between machines.* The "repeat run" is an earlier run of the same detectors and settings (commit `25dc965`). The features, the split and the results of seven of the nine methods are identical in both. The two neural networks run on one thread in double precision with fixed seeds, but still differ slightly between processors.
 
 = Complete hyperparameter grids
 

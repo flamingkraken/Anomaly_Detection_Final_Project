@@ -51,7 +51,7 @@ Reproducibility: features, split and all non-deep methods give identical numbers
 networks (autoencoder, Deep SVDD) run single-threaded in float64 with fixed seeds and are reported as three-seed
 ensembles, but still differ between Kaggle machines (different CPUs take different floating-point code
 paths; the autoencoder can even pick a different architecture); pinning MKL's compatible mode and PyTorch's generic kernels did not remove this and made them 1.6–2.5× slower,
-so it is not used. The notebook quotes both networks' results as ranges over two identical runs.
+so it is not used. The notebook quotes the results of both networks from two runs.
 
 **Local route (optional, needs ~35 GB of disk).** `python scripts/download_data.py` downloads and extracts
 `train_v2.csv`, `user_logs_v2.csv`, `transactions_v2.csv`, `transactions.csv` (the transaction history to 2017-02-28,
@@ -88,5 +88,5 @@ Each argument of the first script is a folder with the outputs of the `kaggle/pa
 
 ## Status
 See `PLAN.md` for the staged plan. Parts 1–4 (EDA and preprocessing, nine detectors, comparison, characterisation of the
-anomalies, synthetic anomalies, scalability) are merged, and the report is in `report/report.pdf`. What remains is the
-final clean Kaggle run that produces the notebook to submit, and the submission.
+anomalies, synthetic anomalies, scalability) are merged, and the report is in `report/report.pdf`. The final
+Kaggle run (`fcc63a3`) is done. `python scripts/build_submission.py <run folder> <output.zip>` builds the ZIP to submit.
