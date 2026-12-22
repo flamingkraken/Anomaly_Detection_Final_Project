@@ -15,8 +15,8 @@ spec = importlib.util.spec_from_file_location("extract_numbers", REPORT / "extra
 en = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(en)
 
-CHURN = ["PCA (SPE)", "Autoencoder", "Isolation Forest", "GMM", "One-Class SVM", "Deep SVDD"]
-CHURN += ["Robust z-score (MAD)", "DBSCAN", "LOF"]
+CHURN = ["PCA (SPE)", "Autoencoder", "Isolation Forest", "GMM", "One-Class SVM"]
+CHURN += ["Robust z-score (MAD)", "Deep SVDD", "DBSCAN", "LOF"]
 
 
 # ---- parser, on small synthetic input ------------------------------------------------------------------------------
@@ -89,13 +89,14 @@ def test_ranking_on_churn(numbers):
     pr = column(numbers["main"], "PR-AUC")
     assert sorted(pr, key=pr.get, reverse=True) == CHURN
     roc = column(numbers["main"], "ROC-AUC")
-    top7 = sorted(roc, key=roc.get, reverse=True)[:7]
-    assert (top7[0], top7[-1]) == ("PCA (SPE)", "Deep SVDD")
+    top6 = sorted(roc, key=roc.get, reverse=True)[:6]
+    assert (top6[0], top6[-1]) == ("PCA (SPE)", "Robust z-score (MAD)")
     p1 = column(numbers["main"], "precision@1%")
     assert max(p1, key=p1.get) == "Autoencoder"
     sil = column(numbers["main"], "silhouette (flagged vs normal)")
     assert sorted(sil, key=sil.get, reverse=True)[:2] == ["Isolation Forest", "LOF"]
     boot = by_name(numbers["stats"]["Bootstrap 95% intervals (test)"])
+    assert boot["Deep SVDD"]["PR-AUC 97.5%"] < boot["One-Class SVM"]["PR-AUC 2.5%"]
     assert boot["PCA (SPE)"]["PR-AUC 2.5%"] > max(boot[m]["PR-AUC 97.5%"] for m in CHURN[1:])
     trivial = 1 - numbers["scalar"]["test_churners"] / numbers["scalar"]["test_users"]
     assert max(column(numbers["main"], "accuracy (top 5%)").values()) < trivial
@@ -159,15 +160,23 @@ def test_synthetic_anomalies(numbers):
     mean = column(numbers["stats"]["Injected: ROC-AUC"], "mean")
     assert (max(mean, key=mean.get), min(mean, key=mean.get)) == ("LOF", "Isolation Forest")
     skipper = column(numbers["stats"]["Injected: caught"], "heavy skipper")
-    order = ["Robust z-score (MAD)", "Autoencoder", "Deep SVDD", "Isolation Forest", "GMM"]
-    assert sorted(skipper, key=skipper.get)[:5] == order
+    escape = ["Robust z-score (MAD)", "Autoencoder", "Isolation Forest", "GMM"]
+    assert sorted(skipper, key=skipper.get)[:4] == escape
+    assert min(v for m, v in skipper.items() if m not in escape) > 0.8
+    assert mean["Deep SVDD"] > mean["PCA (SPE)"]
+
+
+def test_deep_svdd_interval(numbers):
+    rows = by_name(numbers["stats"]["Bootstrap 95% intervals (test)"])
+    low, high = "PR-AUC 2.5%", "PR-AUC 97.5%"
+    assert rows["Deep SVDD"][high] > rows["Robust z-score (MAD)"][low]  # overlaps the z-score
+    assert rows["Deep SVDD"][high] < rows["One-Class SVM"][low]  # but not the One-Class SVM
 
 
 def test_agreement(numbers):
     votes = [r["churn_rate"] for r in numbers["stats"]["Churn rate by number of methods flagging (top 5%)"]["rows"]]
-    assert votes[:9] == sorted(votes[:9]) and votes[9] < votes[8]
-    last = numbers["stats"]["Churn rate by number of methods flagging (top 5%)"]["rows"][9]
-    assert last["95% low"] < votes[8] < last["95% high"]
+    assert votes[:9] == sorted(votes[:9])
+    assert votes[9] < votes[8]  # described only; the runs share test users and seven detectors, so no conclusion
     spearman = by_name(numbers["stats"]["Spearman of test scores"])
     assert spearman["Robust z-score (MAD)"]["GMM"] == numbers["pairs"]["spearman"]["max"]
     average = {m: sum(v for k, v in r.items() if k in CHURN and k != m) for m, r in spearman.items()}
@@ -183,6 +192,10 @@ def test_robustness_statements(numbers):
     main = column(numbers["stats"]["Main (test)"], "PR-AUC", CHURN)
     again = column(numbers["repeat"]["Main (test)"], "PR-AUC", CHURN)
     assert {m for m in CHURN if main[m] != again[m]} == {"Autoencoder", "Deep SVDD"}
+    order = sorted(CHURN, key=again.get, reverse=True)
+    assert order.index("Deep SVDD") == 5 and [m for m in order if m != "Deep SVDD"] == [
+        m for m in CHURN if m != "Deep SVDD"
+    ]
 
 
 def test_kinds_of_anomalies(numbers):
@@ -217,3 +230,11 @@ def test_base_rate_example(numbers):
     c = numbers["confusion"]["PCA (SPE)"]
     power, false_alarm = c["TP"] / (c["TP"] + c["FN"]), c["FP"] / (c["FP"] + c["TN"])
     assert 0.01 * power / (0.01 * power + 0.99 * false_alarm) == pytest.approx(0.071, abs=0.001)
+
+
+def test_sources_of_the_pca_error(numbers):
+    share = {r["row"]: r for r in numbers["eda"]["spe"]["rows"]}
+    skipping = [share[k] for k in ("completion_ratio", "secs_per_play", "skip_ratio")]
+    assert sum(r["share of SPE (flagged)"] for r in skipping) > 0.5 and min(r["explained"] for r in skipping) > 0.8
+    contract = [share[k] for k in ("last_plan_days", "n_free_txn")]
+    assert all(0.2 < r["explained"] < 0.3 for r in contract)

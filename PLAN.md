@@ -30,9 +30,9 @@ text comes from the run, and the guideline items the stage covers are ticked in 
 | 1. EDA & preprocessing | 20–23.12 | data description, data-quality checks, missing values, scaling, first plots, train/val/test split | done (Kaggle run `312a12e`), PR #1 merged |
 | 2. Traditional & model-based | 27–31.12 | `src/detectors.py` with one `fit`/`score` interface: MAD z-score, LOF, DBSCAN (eps from k-distance, core/border/noise map), Isolation Forest, GMM (BIC), One-Class SVM (subsample, runtime); grid search on validation; theory + plot + takeaway for each; main feature set = all features (chosen on validation), every method also refitted on listening + profile only | done (Kaggle run `97c4d18`), PR #1 merged |
 | 3. Dim. reduction, DL & 4th method | 3–8.1 | PCA reconstruction error (share of variance tuned: 80/90/95/99%), autoencoder (bottleneck/layers/epochs, loss curve), **Deep SVDD** as the additional method not in the tutorial code, explained in depth; Kaggle CPU (one thread, float64, seed ensembles). HW10 due 4.1 | done (Kaggle run `97c4d18`, CPU, float64, seed ensembles), PR #1 merged |
-| 4. Comparison, characterisation, bonus | 8–11.1 | summary table (ROC-AUC, PR-AUC, precision@k, Accuracy, Precision, Recall, F1, Silhouette, runtime), ROC/PR, confusion matrices, method agreement, t-SNE with anomalies; K-means on the top 1% to name anomaly types and their churn rate; bonus: injected synthetic anomalies with ground truth, scalability (log-log runtime), feature-group ablation | done (final Kaggle run `25dc965`, whole notebook, plus a repeat run; two review rounds fixed), PR #2 merged |
-| 5. Report | 11–15.1 | English, structured as the guidelines (background, data, EDA & preprocessing, methods, results & comparison, conclusions); every explanation in the report; figures from `figures/`, numbers from the executed notebook | `report/report.pdf` written (20 pages, all numbers from run `25dc965`), built by `report/build_report.py`; review in the PR |
-| 6. Review & submission | 15–17.1 | read-only reviewers (leakage, statistics, code, report vs guidelines and grading table), fixes, final clean Kaggle run that executes the WHOLE notebook (all sections, not cut at a part), submit ZIP (report + executed notebook) on 17.1 | |
+| 4. Comparison, characterisation, bonus | 8–11.1 | summary table (ROC-AUC, PR-AUC, precision@k, Accuracy, Precision, Recall, F1, Silhouette, runtime), ROC/PR, confusion matrices, method agreement, t-SNE with anomalies; K-means on the top 1% to name anomaly types and their churn rate; bonus: injected synthetic anomalies with ground truth, scalability (log-log runtime), feature-group ablation | done (Kaggle run `25dc965`, whole notebook, plus a repeat run; two review rounds fixed), PR #2 merged |
+| 5. Report | 11–15.1 | English, structured as the guidelines (background, data, EDA & preprocessing, methods, results & comparison, conclusions); every explanation in the report; figures from `figures/`, numbers from the executed notebook | `report/report.pdf` written (20 pages, all numbers from run `fcc63a3`), built by `report/build_report.py`; PR #4 merged; moved to the final run in the follow-up PR |
+| 6. Review & submission | 15–17.1 | read-only reviewers (leakage, statistics, code, report vs guidelines and grading table), fixes, final clean Kaggle run that executes the WHOLE notebook (all sections, not cut at a part), submit ZIP (report + executed notebook) on 17.1 | final run `fcc63a3` done; ZIP built by `scripts/build_submission.py`; submission open |
 | After | | prepare for the possible 10-minute Zoom interview: every team member must understand the whole project | |
 
 **Key finding from stage 1 that shapes the rest:** the v2 files (`transactions_v2`, `user_logs_v2`, to 31 March) contain
@@ -42,36 +42,36 @@ pre-March transaction). Even then churn is mainly a payment phenomenon (auto-ren
 renewers before March), while listening behaviour is almost the same for both. Churn is therefore a weak proxy for
 behavioural anomalies; the evaluation must not rely on churn alone.
 
-**Key findings from stages 2–3** (final whole-notebook Kaggle run `25dc965`, plus an identical repeat run; leak-free
+**Key findings from stages 2–3** (final whole-notebook Kaggle run `fcc63a3`, plus the earlier run `25dc965` as repeat; leak-free
 window, test PR-AUC on all features, random = 0.090): PCA-SPE 0.272, autoencoder 0.236, Isolation Forest 0.233, GMM
-0.223, One-Class SVM 0.200, Deep SVDD 0.191, robust z-score 0.189, DBSCAN 0.159, LOF 0.149. The first version imputed
+0.223, One-Class SVM 0.200, robust z-score 0.189, Deep SVDD 0.177, DBSCAN 0.159, LOF 0.149. The first version imputed
 `age` (51% missing) before `RobustScaler`, so its IQR was 0 and age stayed in years: it dominated PC1 (71% of the
 variance) and every distance; the fix changed the distance-based results by −0.05 to +0.03 and the ranking (the
 autoencoder had led with 0.283). On the leaky whole-v2 window the Isolation Forest had 0.49, so the leak roughly
 doubled the payment-driven methods. On listening + profile features only, every method is near random (PR-AUC
 0.09–0.12). DBSCAN's best setting is one cluster (three at the knee). LOF's best k = 1600 lies inside the widened grid.
 GMM: validation (three-seed means) picks a diagonal K = 4, tied with K = 16; BIC picks full covariance with K = 30
-(test 0.210). Deep SVDD's representation almost collapses onto its centre and it ranks 6th of nine.
+(test 0.210). Deep SVDD's representation almost collapses onto its centre and it ranks 7th of nine (6th in the repeat run).
 Reproducibility: features, split and all non-network methods are identical across Kaggle runs (rows sorted by user
 before the split); the Isolation Forest, the GMM and the networks are tuned on 3-seed means and reported as 3-seed
-ensembles; the networks still vary slightly across Kaggle machines (autoencoder 0.236 vs 0.237, Deep SVDD 0.191 vs
-0.189); pinning MKL and PyTorch to generic float code paths did not remove this and made them 1.6–2.5× slower, so it
+ensembles; the networks still vary slightly across Kaggle machines (autoencoder 0.236 in both, Deep SVDD 0.177 vs
+0.191); pinning MKL and PyTorch to generic float code paths did not remove this and made them 1.6–2.5× slower, so it
 is not used.
 
-**Key findings from stage 4** (Kaggle run `25dc965`, test split): PCA-SPE is alone at the top (its bootstrap 95%
+**Key findings from stage 4** (Kaggle run `fcc63a3`, test split): PCA-SPE is alone at the top (its bootstrap 95%
 interval lies above every other method's); the autoencoder, the Isolation Forest and the GMM share second place; the
 autoencoder is significantly below PCA-SPE (paired bootstrap −0.036, interval −0.047 to −0.024). A single label-informed
 rule, "auto-renew off", beats every detector on PR-AUC (0.287); its expected precision@1% (0.39, all its users are tied) is
-close to the best detectors (0.41 and 0.43). The methods rank users alike
+close to the best detectors (0.41 and 0.42). The methods rank users alike
 (Spearman up to 0.92; LOF the odd one out) but their top-1% sets overlap little (median Jaccard 0.14). The consensus of
-the nine reaches PR-AUC 0.273, level with the best, and agreement is a confidence signal: churn rises from 6% (flagged
-by no method) to 52% (eight methods). Users whose anchor is after March (11% of test, follow-up F1) do not drive the
-results (PR-AUC changes by at most 0.008; within them the behaviour-only scores are at best near random). The consensus
-top 1% (1,430 users) splits best into two K-means groups (silhouette 0.42); a finer split (k = 4) and per-sign counts
-name four kinds: contract anomalies (long one-off plans, auto-renew off; churn 62%), extreme listeners with days
-above 20 h or 24 h (45%, but only 16% of those with a day above 20 h), barely active users (37%) and one-day skippers (16%); 99.5% of the flagged users show a readable
+the nine reaches PR-AUC 0.268, close to the best, and agreement is a confidence signal: churn rises from 6% (flagged
+by no method) to 53% (eight methods). Users whose anchor is after March (11% of test, follow-up F1) do not drive the
+results (PR-AUC changes by at most 0.012; within them the behaviour-only scores are at best near random). The consensus
+top 1% (1,429 users) splits best into two K-means groups (silhouette 0.42); a finer split (k = 4) and per-sign counts
+name four kinds: contract anomalies (long one-off plans, auto-renew off; churn 64%), extreme listeners with days
+above 20 h or 24 h (36%, but only 15% of those with a day above 20 h), barely active users (43%) and one-day skippers (19%); 99.6% of the flagged users show a readable
 sign (59% of the others too). Injected synthetic anomalies (bonus, consistent by construction, five seeds): mean
 ROC-AUC 0.90–0.99; LOF is best, the Isolation Forest weakest (data errors and super-fans), the autoencoder, robust
 z-score and GMM miss heavy skippers, so "unusual" and churn rank the methods differently. Scalability (bonus, median of
 3, slopes below the subsample caps): robust z-score, PCA, Isolation Forest and GMM fit in under 1 s on 85,737 users;
-the One-Class SVM (slope 2.9) and DBSCAN (1.7) are kept affordable by their caps; one autoencoder takes about 41 s.
+the One-Class SVM (slope 2.9) and DBSCAN (2.1) are kept affordable by their caps; one autoencoder takes about 53 s.

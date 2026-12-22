@@ -8,7 +8,7 @@ The report source (``report.typ``) never contains a result typed by hand: its te
   (so that rounding to 3 decimals is done once, from the full value).
 
 Usage: ``python report/extract_numbers.py <final run> <repeat run> <run before the scaling fix>``, where each argument
-is a folder with the kernel's outputs (``GIT_SHA``, ``part4_stats.md``; the final run also needs ``executed.ipynb``).
+is a folder with the kernel's outputs (``GIT_SHA``, ``part4_stats.md``; the first two also need ``executed.ipynb``).
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ NOTEBOOK_TABLES = {
     "correlations": "eda.top_correlations(df, 15)",
     "by_label": "eda.by_label(df)",
     "splits": "eda.split_summary(df",
+    "spe": "spe_share = A.spe_by_feature(",
 }
 # Column names that contain the "|" that also separates Markdown cells.
 PIPE_NAMES = {"||c||": "norm of c", "||phi(x) - c||": "distance to c", "|c_j|": "abs c_j"}
@@ -41,6 +42,7 @@ REPEAT_TABLES = [
     "Churn rate by number of methods flagging (top 5%)",
     "Finer cluster profile",
     "Sign kinds (flagged)",
+    "Seed stability (validation)",
     "search_svdd",
 ]
 METHOD_CELLS = ["mad", "lof", "db", "iforest_ens", "gmm_ens", "svm", "pca_det", "ae_ens", "svdd_ens"]
@@ -106,28 +108,33 @@ def html_tables(cell: dict[str, Any]) -> list[Table]:
     return out
 
 
-def parse_notebook(nb: dict[str, Any]) -> tuple[dict[str, Table], dict[str, Table]]:
-    """The EDA tables, and the test metrics of every method ("main" and "behaviour") with 6 decimals."""
+def cell_with(nb: dict[str, Any], line_start: str) -> dict[str, Any]:
+    """The only code cell of an executed notebook that has a line starting with ``line_start``."""
     code = [c for c in nb["cells"] if c["cell_type"] == "code"]
-    if any(o["output_type"] == "error" for c in code for o in c["outputs"]):
+    hits = [c for c in code if any(ln.startswith(line_start) for ln in "".join(c["source"]).splitlines())]
+    if len(hits) != 1:
+        raise ValueError(f"{len(hits)} notebook cells contain {line_start!r}, expected 1")
+    return hits[0]
+
+
+def parse_metrics(nb: dict[str, Any]) -> dict[str, Table]:
+    """The test metrics of every method ("main" and "behaviour") with 6 decimals."""
+    if any(o["output_type"] == "error" for c in nb["cells"] for o in c.get("outputs", [])):
         raise ValueError("the executed notebook contains an error cell")
-
-    def cell_with(line_start: str) -> dict[str, Any]:
-        hits = [c for c in code if any(ln.startswith(line_start) for ln in "".join(c["source"]).splitlines())]
-        if len(hits) != 1:
-            raise ValueError(f"{len(hits)} notebook cells contain {line_start!r}, expected 1")
-        return hits[0]
-
-    eda = {name: html_tables(cell_with(start))[0] for name, start in NOTEBOOK_TABLES.items()}
     main: Table = {"rows": [], "by": {}}
     behaviour: Table = {"rows": [], "by": {}}
     for var in METHOD_CELLS:
-        shown = html_tables(cell_with(f"s, secs = {var}.fit_score(X_tr, X_te)"))
+        shown = html_tables(cell_with(nb, f"s, secs = {var}.fit_score(X_tr, X_te)"))
         for target, table in ((main, shown[0]), (behaviour, shown[-1])):
             rec = table["rows"][0]
             target["rows"].append(rec)
             target["by"][rec["row"]] = rec
-    return eda, {"main": main, "behaviour": behaviour}
+    return {"main": main, "behaviour": behaviour}
+
+
+def parse_eda(nb: dict[str, Any]) -> dict[str, Table]:
+    """The first table shown by each of the ``NOTEBOOK_TABLES`` cells."""
+    return {name: html_tables(cell_with(nb, start))[0] for name, start in NOTEBOOK_TABLES.items()}
 
 
 def find(pattern: str, text: str) -> list[float]:
@@ -190,7 +197,8 @@ def confusion(main: Table, n: int, positives: int, frac: float = 0.05) -> dict[s
 def collect(run_dir: Path) -> dict[str, Any]:
     """Everything the report needs from one run folder."""
     stats, free = parse_stats((run_dir / "part4_stats.md").read_text(encoding="utf-8"))
-    eda, metrics = parse_notebook(json.loads((run_dir / "executed.ipynb").read_text(encoding="utf-8")))
+    nb = json.loads((run_dir / "executed.ipynb").read_text(encoding="utf-8"))
+    eda, metrics = parse_eda(nb), parse_metrics(nb)
     s = scalars(free)
     return {
         "run": (run_dir / "GIT_SHA").read_text().strip()[:7],
@@ -234,6 +242,8 @@ def main(run_dir: str, repeat_dir: str, first_dir: str, out: Path = HERE / "numb
     repeat, repeat_free = parse_stats((Path(repeat_dir) / "part4_stats.md").read_text(encoding="utf-8"))
     first, _ = parse_stats((Path(first_dir) / "part4_stats.md").read_text(encoding="utf-8"))
     numbers["repeat"] = {name: repeat[name] for name in REPEAT_TABLES}
+    repeat_nb = json.loads((Path(repeat_dir) / "executed.ipynb").read_text(encoding="utf-8"))
+    numbers["repeat"]["main"] = parse_metrics(repeat_nb)["main"]
     numbers["repeat_scalar"] = scalars(repeat_free)
     numbers["first"] = {"Main (test)": first["Main (test)"]}
     numbers["halves"] = dict(sorted(rounded_halves(numbers).items()))
