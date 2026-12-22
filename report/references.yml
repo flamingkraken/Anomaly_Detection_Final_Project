@@ -1,0 +1,97 @@
+kkbox:
+  type: web
+  title: "WSDM – KKBox's Churn Prediction Challenge"
+  author: ["KKBOX"]
+  date: 2017
+  publisher: Kaggle
+  url: https://www.kaggle.com/c/kkbox-churn-prediction-challenge
+saito:
+  type: article
+  title: "The Precision-Recall Plot Is More Informative than the ROC Plot When Evaluating Binary Classifiers on Imbalanced Datasets"
+  author: ["Saito, Takaya", "Rehmsmeier, Marc"]
+  date: 2015
+  parent: {type: periodical, title: PLOS ONE, volume: 10, issue: 3}
+  serial-number: {doi: 10.1371/journal.pone.0118432}
+silhouette:
+  type: article
+  title: "Silhouettes: A Graphical Aid to the Interpretation and Validation of Cluster Analysis"
+  author: ["Rousseeuw, Peter J."]
+  date: 1987
+  page-range: 53-65
+  parent: {type: periodical, title: Journal of Computational and Applied Mathematics, volume: 20}
+iglewicz:
+  type: book
+  title: "How to Detect and Handle Outliers"
+  author: ["Iglewicz, Boris", "Hoaglin, David C."]
+  date: 1993
+  publisher: ASQC Quality Press
+lof:
+  type: article
+  title: "LOF: Identifying Density-Based Local Outliers"
+  author: ["Breunig, Markus M.", "Kriegel, Hans-Peter", "Ng, Raymond T.", "Sander, Jörg"]
+  date: 2000
+  page-range: 93-104
+  parent: {type: proceedings, title: "Proceedings of the 2000 ACM SIGMOD International Conference on Management of Data"}
+dbscan:
+  type: article
+  title: "A Density-Based Algorithm for Discovering Clusters in Large Spatial Databases with Noise"
+  author: ["Ester, Martin", "Kriegel, Hans-Peter", "Sander, Jörg", "Xu, Xiaowei"]
+  date: 1996
+  page-range: 226-231
+  parent: {type: proceedings, title: "Proceedings of the 2nd International Conference on Knowledge Discovery and Data Mining (KDD-96)"}
+iforest:
+  type: article
+  title: "Isolation Forest"
+  author: ["Liu, Fei Tony", "Ting, Kai Ming", "Zhou, Zhi-Hua"]
+  date: 2008
+  page-range: 413-422
+  parent: {type: proceedings, title: "Proceedings of the 8th IEEE International Conference on Data Mining"}
+bic:
+  type: article
+  title: "Estimating the Dimension of a Model"
+  author: ["Schwarz, Gideon"]
+  date: 1978
+  page-range: 461-464
+  parent: {type: periodical, title: The Annals of Statistics, volume: 6, issue: 2}
+ocsvm:
+  type: article
+  title: "Estimating the Support of a High-Dimensional Distribution"
+  author: ["Schölkopf, Bernhard", "Platt, John C.", "Shawe-Taylor, John", "Smola, Alex J.", "Williamson, Robert C."]
+  date: 2001
+  page-range: 1443-1471
+  parent: {type: periodical, title: Neural Computation, volume: 13, issue: 7}
+jackson:
+  type: article
+  title: "Control Procedures for Residuals Associated with Principal Component Analysis"
+  author: ["Jackson, J. Edward", "Mudholkar, Govind S."]
+  date: 1979
+  page-range: 341-349
+  parent: {type: periodical, title: Technometrics, volume: 21, issue: 3}
+hinton:
+  type: article
+  title: "Reducing the Dimensionality of Data with Neural Networks"
+  author: ["Hinton, Geoffrey E.", "Salakhutdinov, Ruslan R."]
+  date: 2006
+  page-range: 504-507
+  parent: {type: periodical, title: Science, volume: 313, issue: 5786}
+deepsvdd:
+  type: article
+  title: "Deep One-Class Classification"
+  author: ["Ruff, Lukas", "Vandermeulen, Robert A.", "Görnitz, Nico", "Deecke, Lucas", "Siddiqui, Shoaib Ahmed", "Binder, Alexander", "Müller, Emmanuel", "Kloft, Marius"]
+  date: 2018
+  page-range: 4393-4402
+  parent: {type: proceedings, title: "Proceedings of the 35th International Conference on Machine Learning, PMLR", volume: 80}
+svdd:
+  type: article
+  title: "Support Vector Data Description"
+  author: ["Tax, David M. J.", "Duin, Robert P. W."]
+  date: 2004
+  page-range: 45-66
+  parent: {type: periodical, title: Machine Learning, volume: 54, issue: 1}
+tsne:
+  type: article
+  title: "Visualizing Data using t-SNE"
+  author: ["van der Maaten, Laurens", "Hinton, Geoffrey"]
+  date: 2008
+  page-range: 2579-2605
+  parent: {type: periodical, title: Journal of Machine Learning Research, volume: 9}

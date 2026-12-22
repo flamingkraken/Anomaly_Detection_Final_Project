@@ -30,6 +30,7 @@ python scripts/make_sample_data.py                    # synthetic data for tests
 pytest                                                # fast tests (~seconds)
 pytest -m slow                                        # executes the whole notebook on the synthetic sample
 ruff check . && ruff format --check .
+python report/build_report.py                         # report PDF (needs the `report` extra)
 ```
 The notebook reads `KKBOX_RAW_DIR` (default `data/raw`) and `KKBOX_SAMPLE_USERS` (default `200000`; `0` = all users)
 from the environment, so the same notebook runs on the real data and on the synthetic sample.
