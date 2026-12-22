@@ -1,2 +1,2 @@
 # Everything is declared in pyproject.toml. This file installs the project with all extras.
--e .[methods,data,dev]
+-e .[methods,data,report,dev]

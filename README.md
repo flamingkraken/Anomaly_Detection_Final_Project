@@ -24,13 +24,13 @@ scripts/download_data.py            downloads + extracts the v2 files from Kaggl
 scripts/make_sample_data.py         small SYNTHETIC dataset with the same columns, for testing only
 data/                               not in git (too large): raw/, processed/, sample/
 figures/                            saved plots for the report
-report/                             final report
+report/                             final report: `report.pdf`, its Typst source, and the scripts that build it
 ```
 
 ## Setup
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -r requirements.txt      # = pip install -e ".[methods,data,dev]"
+pip install -r requirements.txt      # = pip install -e ".[methods,data,report,dev]"
 ```
 
 ## Getting the data
@@ -76,7 +76,17 @@ Features use only information from before the outcome: payments dated before 1 M
 expiry of each user's current membership (see the notebook, section 2.1, and `src/features.py`).
 Main metrics: PR-AUC and precision@k, because churners are a minority and retention teams act on the top-k users.
 
+## Building the report
+The report never contains a result typed by hand: its text looks every number up in `report/numbers.json`, which is built
+from the outputs of the Kaggle runs. `tests/test_report.py` checks that the statements in the text (rankings, chosen
+settings, "best", "lowest", ...) agree with these numbers.
+```bash
+python report/extract_numbers.py <final run> <repeat run> <run before the scaling fix>   # only after a new Kaggle run
+python report/build_report.py                                                            # report.typ -> report.pdf
+```
+Each argument of the first script is a folder with the outputs of the `kaggle/part4` kernel.
+
 ## Status
-See `PLAN.md` for the staged plan. Parts 1–3 (EDA and preprocessing; methods 1–2; PCA, autoencoder and Deep SVDD)
-are merged (PR #1). Part 4 (comparison, method agreement and consensus, characterisation of the anomalies, bonus:
-synthetic anomalies and scalability) is on branch `part4-comparison-characterisation`. The report follows.
+See `PLAN.md` for the staged plan. Parts 1–4 (EDA and preprocessing, nine detectors, comparison, characterisation of the
+anomalies, synthetic anomalies, scalability) are merged, and the report is in `report/report.pdf`. What remains is the
+final clean Kaggle run that produces the notebook to submit, and the submission.

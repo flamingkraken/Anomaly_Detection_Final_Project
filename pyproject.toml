@@ -21,6 +21,7 @@ dependencies = [
 [project.optional-dependencies]
 methods = ["pyod>=2.0", "torch>=2.1", "shap"]
 data = ["kaggle", "py7zr"]
+report = ["typst>=0.15", "lxml>=5"]
 dev = ["pytest>=8", "ruff>=0.5", "nbconvert>=7", "ipykernel", "jupyter"]
 
 [tool.setuptools]

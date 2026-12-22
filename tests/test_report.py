@@ -1,0 +1,167 @@
+"""Tests of the report: the parser of the run outputs, and the statements in its text that carry no number."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("lxml", reason='needs `pip install -e ".[report]"`')
+
+REPORT = Path(__file__).resolve().parents[1] / "report"
+spec = importlib.util.spec_from_file_location("extract_numbers", REPORT / "extract_numbers.py")
+en = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(en)
+
+CHURN = ["PCA (SPE)", "Autoencoder", "Isolation Forest", "GMM", "One-Class SVM", "Deep SVDD"]
+CHURN += ["Robust z-score (MAD)", "DBSCAN", "LOF"]
+
+
+# ---- parser, on small synthetic input ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "value"), [("12", 12), ("0.250", 0.25), ("1.4e+05", 140000.0), ("nan", None), ("", None), ("mean", "mean")]
+)
+def test_to_value(text, value):
+    assert en.to_value(text) == value
+
+
+def test_parse_stats_tables_and_free_text():
+    table = "| | ||c|| | x |\n|---|---|---|\n| m1 | 0.5 | |\n| m2 | 2 | 0.1 |"
+    text = f"Users: 1,234; done\n## A table\n\n{table}\n## Next\nend"
+    tables, free = en.parse_stats(text)
+    assert tables["A table"]["cols"] == ["row", "norm of c", "x"]
+    assert tables["A table"]["by"]["m1"] == {"row": "m1", "norm of c": 0.5, "x": None}
+    assert free == "Users: 1,234; done\nend"
+    assert en.find(r"Users: ([\d,]+);", free) == [1234.0]
+    with pytest.raises(ValueError, match="pattern not found"):
+        en.find(r"Rows: (\d+)", free)
+
+
+def test_html_tables():
+    head, body = "<tr><th></th><th>PR</th></tr>", "<tr><th>m</th><td>0.25</td></tr>"
+    html = f"<div><table><thead>{head}</thead><tbody>{body}</tbody></table></div>"
+    (table,) = en.html_tables({"outputs": [{"data": {"text/html": [html]}}, {"text": "no table"}]})
+    assert table["rows"] == [{"row": "m", "PR": 0.25}]
+
+
+def test_confusion_recovers_counts():
+    # 200 users, 20 positives, 10 flagged, 4 of them positive
+    table = {"by": {"m": {"precision@5%": 0.4}}}
+    assert en.confusion(table, 200, 20) == {"m": {"TP": 4, "FP": 6, "FN": 16, "TN": 174}}
+    with pytest.raises(ValueError, match="not an integer"):
+        en.confusion({"by": {"m": {"precision@5%": 0.45}}}, 200, 20)
+
+
+def test_pair_summary_ignores_the_diagonal():
+    rows = [{"row": "a", "a": 1.0, "b": 0.2, "c": 0.4}, {"row": "b", "a": 0.2, "b": 1.0, "c": 0.6}]
+    rows += [{"row": "c", "a": 0.4, "b": 0.6, "c": 1.0}]
+    summary = en.pair_summary({"cols": ["row"], "rows": rows, "by": {r["row"]: r for r in rows}})
+    assert summary == {"median": 0.4, "min": 0.2, "max": 0.6}
+
+
+def test_rounded_halves_follow_python_formatting():
+    assert en.rounded_halves({"a": [0.2105, 0.123, 1], "b": {"c": -0.4145}}) == {"0.2105": "0.210", "0.4145": "0.414"}
+
+
+# ---- statements of the report, on the committed numbers ------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def numbers():
+    return json.loads((REPORT / "numbers.json").read_text(encoding="utf-8"))
+
+
+def by_name(table):
+    """The rows of a table by their first column."""
+    return {str(next(iter(r.values()))): r for r in table["rows"]}
+
+
+def column(table, col, names=None):
+    """One column of a table as {row name: value}."""
+    return {k: r[col] for k, r in by_name(table).items() if names is None or k in names}
+
+
+def test_ranking_on_churn(numbers):
+    pr = column(numbers["main"], "PR-AUC")
+    assert sorted(pr, key=pr.get, reverse=True) == CHURN
+    roc = column(numbers["main"], "ROC-AUC")
+    top7 = sorted(roc, key=roc.get, reverse=True)[:7]
+    assert (top7[0], top7[-1]) == ("PCA (SPE)", "Deep SVDD")
+    p1 = column(numbers["main"], "precision@1%")
+    assert max(p1, key=p1.get) == "Autoencoder"
+    sil = column(numbers["main"], "silhouette (flagged vs normal)")
+    assert sorted(sil, key=sil.get, reverse=True)[:2] == ["Isolation Forest", "LOF"]
+    boot = by_name(numbers["stats"]["Bootstrap 95% intervals (test)"])
+    assert boot["PCA (SPE)"]["PR-AUC 2.5%"] > max(boot[m]["PR-AUC 97.5%"] for m in CHURN[1:])
+    trivial = 1 - numbers["scalar"]["test_churners"] / numbers["scalar"]["test_users"]
+    assert max(column(numbers["main"], "accuracy (top 5%)").values()) < trivial
+
+
+def test_rule_and_consensus(numbers):
+    rule = numbers["stats"]["Reference rule (test)"]["rows"][0]
+    consensus = numbers["stats"]["Consensus (test)"]["rows"][0]
+    main = numbers["main"]
+    assert rule["PR-AUC"] > max(column(main, "PR-AUC").values())
+    assert rule["precision@1%"] < column(main, "precision@1%")["PCA (SPE)"]
+    assert consensus["precision@1%"] > max(column(main, "precision@1%").values())
+
+
+def test_chosen_settings(numbers):
+    stats = numbers["stats"]
+    best = {k: v["rows"][0] for k, v in stats.items() if k.startswith("search_")}
+    for name, table in stats.items():
+        if name.startswith("search_"):
+            assert table["rows"][0]["val PR-AUC"] == max(r["val PR-AUC"] for r in table["rows"]), name
+    assert best["search_mad"]["agg"] == "mean"
+    assert best["search_lof"]["n_neighbors"] == 1600
+    assert (best["search_db"]["eps"], best["search_db"]["min_samples"]) == (5.46, 10)
+    assert (best["search_if"]["n_estimators"], best["search_if"]["max_samples"]) == (100, 256)
+    assert (best["search_gmm"]["n_components"], best["search_gmm"]["covariance_type"]) == (4, "diag")
+    assert (best["search_svm"]["nu"], best["search_svm"]["gamma_scale"]) == (0.05, 30)
+    assert (best["search_pca"]["n_components"], best["search_pca"]["score_type"]) == (0.9, "spe")
+    assert (best["search_ae"]["bottleneck"], best["search_ae"]["hidden"]) == (3, "(32,)")
+    assert (best["search_svdd"]["rep_dim"], best["search_svdd"]["pretrain_epochs"]) == (32, 20)
+
+
+def test_synthetic_anomalies(numbers):
+    mean = column(numbers["stats"]["Injected: ROC-AUC"], "mean")
+    assert (max(mean, key=mean.get), min(mean, key=mean.get)) == ("LOF", "Isolation Forest")
+    skipper = column(numbers["stats"]["Injected: caught"], "heavy skipper")
+    order = ["Robust z-score (MAD)", "Autoencoder", "Deep SVDD", "Isolation Forest", "GMM"]
+    assert sorted(skipper, key=skipper.get)[:5] == order
+
+
+def test_agreement(numbers):
+    votes = [r["churn_rate"] for r in numbers["stats"]["Churn rate by number of methods flagging (top 5%)"]["rows"]]
+    assert votes[:9] == sorted(votes[:9]) and votes[9] < votes[8]
+    last = numbers["stats"]["Churn rate by number of methods flagging (top 5%)"]["rows"][9]
+    assert last["95% low"] < votes[8] < last["95% high"]
+    spearman = by_name(numbers["stats"]["Spearman of test scores"])
+    assert spearman["Robust z-score (MAD)"]["GMM"] == numbers["pairs"]["spearman"]["max"]
+    average = {m: sum(v for k, v in r.items() if k in CHURN and k != m) for m, r in spearman.items()}
+    assert min(average, key=average.get) == "LOF"
+
+
+def test_robustness_statements(numbers):
+    for r in numbers["stats"]["Short-history sensitivity"]["rows"]:
+        full = next(v for k, v in r.items() if k.startswith("PR-AUC (all"))
+        assert r["PR-AUC (>= 5 active days)"] > full
+    main = column(numbers["stats"]["Main (test)"], "PR-AUC", CHURN)
+    again = column(numbers["repeat"]["Main (test)"], "PR-AUC", CHURN)
+    assert {m for m in CHURN if main[m] != again[m]} == {"Autoencoder", "Deep SVDD"}
+
+
+def test_kinds_of_anomalies(numbers):
+    kinds = by_name(numbers["stats"]["Finer cluster profile"])
+    clusters = [f"cluster {i}" for i in range(4)]
+    assert [kinds["users"][c] for c in clusters] == sorted((kinds["users"][c] for c in clusters), reverse=True)
+    assert max(clusters, key=lambda c: kinds["churn rate"][c]) == "cluster 0"
+    assert max(clusters, key=lambda c: kinds["last_plan_days"][c]) == "cluster 0"
+    assert max(clusters, key=lambda c: kinds["mean_daily_secs"][c]) == "cluster 1"
+    assert max(clusters, key=lambda c: kinds["skip_ratio"][c]) == "cluster 3"
+    again = by_name(numbers["repeat"]["Finer cluster profile"])["users"]
+    assert [again[c] for c in clusters] == sorted((again[c] for c in clusters), reverse=True)
