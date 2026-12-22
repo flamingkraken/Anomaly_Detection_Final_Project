@@ -612,7 +612,7 @@ Three single fits with different seeds give a validation PR-AUC of #stab("ifores
 *PCA-SPE is the best single detector* (@tab-main). The intervals are 95% bootstrap intervals from 1,000 resamples of the test users (@fig-boot). PCA's interval lies above every other method's. In the
 paired comparison, on the same resamples, the autoencoder's PR-AUC is lower by #f(-S.diff) (95% interval #f(-S.diff_high) to #f(-S.diff_low)).
 The autoencoder, the Isolation Forest and the GMM overlap and share second place. The One-Class SVM and the z-score overlap as
-well and form a third group. Deep SVDD follows, and DBSCAN and LOF come last.
+well and form a third group. Deep SVDD overlaps the z-score but lies just below the One-Class SVM. DBSCAN and LOF come last.
 
 #figure(
   kind: image,
@@ -635,7 +635,7 @@ well and form a third group. Deep SVDD follows, and DBSCAN and LOF come last.
 #figure(kind: image, part("cmp_roc_pr"), caption: [ROC (left) and precision-recall curves (right) on the test split. AP is the PR-AUC.]) <fig-roc>
 
 The ROC curves lie close together (@fig-roc): the six best methods have a ROC-AUC between #roc("mad") and #roc("pca"). The precision-recall curves separate the methods, and they do so at the
-_top_ of the ranking. PCA's precision climbs to about 0.5 at 10–20% recall, whereas the z-score, Deep SVDD, LOF and DBSCAN stay at about 0.25 or below. Beyond 40% recall the better methods merge. A user of the system would notice
+_top_ of the ranking. PCA's precision climbs to about 0.5 at 10–20% recall, whereas the z-score, LOF and DBSCAN stay at about 0.25 or below. Deep SVDD starts higher but falls to about 0.2 after the first few percent of recall. Beyond 40% recall the better methods merge. A user of the system would notice
 only the top, which is why PR-AUC and precision\@1% are our main metrics.
 
 == Confusion matrices and the trade-off between metrics
@@ -711,8 +711,8 @@ top-1% sets is only #f(N.pairs.jaccard.median, d: 2). LOF ranks all users most d
 
 #let rep-nine = N.repeat.at("Churn rate by number of methods flagging (top 5%)").rows.at(9)
 This disagreement is useful. The *consensus score*, the mean percentile rank over the nine methods, reaches a PR-AUC of #f(consensus.at("PR-AUC")), close to PCA, and the highest precision\@1%, #f(consensus.at("precision@1%"), d: 2). It does so without anyone having to know in advance which method is best.
-Agreement is also a measure of confidence (@tab-votes): the churn rate climbs from #pc(votes(0), d: 1) when no method flags a user to #pc(votes(5), d: 1) with five and #pc(votes(8), d: 1) with eight. It falls again for the
-#str(calc.round(votes(9, c: "users"))) users flagged by all nine (#pc(votes(9)), and in the repeat run #pc(rep-nine.churn_rate) of #calc.round(rep-nine.users)). Few users are behind this, but it appears in both runs, so full agreement marks the most unusual users, not the likeliest churners.
+Agreement is also a measure of confidence (@tab-votes): the churn rate climbs from #pc(votes(0), d: 1) when no method flags a user to #pc(votes(5), d: 1) with five and #pc(votes(8), d: 1) with eight. It is lower for the
+#str(calc.round(votes(9, c: "users"))) users flagged by all nine (#pc(votes(9)), 95% interval #pc(votes(9, c: "95% low")) to #pc(votes(9, c: "95% high"))). This group is small. The repeat run (#pc(rep-nine.churn_rate) of #calc.round(rep-nine.users)) scores the same test users with seven identical detectors, so it is not independent evidence, and we draw no conclusion from the drop.
 
 #let vt = st("Churn rate by number of methods flagging (top 5%)").rows
 #tbl(
@@ -732,7 +732,7 @@ Agreement is also a measure of confidence (@tab-votes): the churn rate climbs fr
 Without these users no method's PR-AUC changes by more than #f(calc.max(..sens.map(r => calc.abs(r.at("PR-AUC (without them)") - r.at("PR-AUC (all test users)"))))). Within the group, the behaviour-only scores, which contain the March logs, rank churners no better than chance
 (ROC-AUC #span(st("Within-group ROC-AUC (late anchor)"), "behaviour-only: within late-anchor", d: 2)). A leak would produce the opposite, so this group does not drive the results.
 
-*Short histories.* Users with fewer than five active days are hardly observed. On the #pc(S.long_test) of test users with at least five, every method's PR-AUC is _higher_; PCA reaches #f(val(long, methods.pca, "PR-AUC (>= 5 active days)")) against a random #f(val(long, methods.pca, "random (>= 5 active days)")). The results do not rest on short histories.
+*Short histories.* Users with fewer than five active days are hardly observed. On the #pc(S.long_test, d: 1) of test users with at least five, every method's PR-AUC is _higher_; PCA reaches #f(val(long, methods.pca, "PR-AUC (>= 5 active days)")) against a random #f(val(long, methods.pca, "random (>= 5 active days)")). The results do not rest on short histories.
 
 *Repetition.* An earlier run of the same detectors on another Kaggle machine gave exactly the same results for seven methods. The two neural networks differ: there the autoencoder has a PR-AUC of #rep("ae", "PR-AUC") (here #pr("ae")) and Deep SVDD one of #rep("svdd", "PR-AUC") (here #pr("svdd")). Deep SVDD changes places with the z-score; the order of the other methods and our conclusions stay the same.
 

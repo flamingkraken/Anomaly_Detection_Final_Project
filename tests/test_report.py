@@ -166,11 +166,17 @@ def test_synthetic_anomalies(numbers):
     assert mean["Deep SVDD"] > mean["PCA (SPE)"]
 
 
+def test_deep_svdd_interval(numbers):
+    rows = by_name(numbers["stats"]["Bootstrap 95% intervals (test)"])
+    low, high = "PR-AUC 2.5%", "PR-AUC 97.5%"
+    assert rows["Deep SVDD"][high] > rows["Robust z-score (MAD)"][low]  # overlaps the z-score
+    assert rows["Deep SVDD"][high] < rows["One-Class SVM"][low]  # but not the One-Class SVM
+
+
 def test_agreement(numbers):
     votes = [r["churn_rate"] for r in numbers["stats"]["Churn rate by number of methods flagging (top 5%)"]["rows"]]
-    assert votes[:9] == sorted(votes[:9]) and votes[9] < votes[8]
-    again = numbers["repeat"]["Churn rate by number of methods flagging (top 5%)"]["rows"]
-    assert again[9]["churn_rate"] < again[8]["churn_rate"]  # the drop at nine appears in both runs
+    assert votes[:9] == sorted(votes[:9])
+    assert votes[9] < votes[8]  # described only; the runs share test users and seven detectors, so no conclusion
     spearman = by_name(numbers["stats"]["Spearman of test scores"])
     assert spearman["Robust z-score (MAD)"]["GMM"] == numbers["pairs"]["spearman"]["max"]
     average = {m: sum(v for k, v in r.items() if k in CHURN and k != m) for m, r in spearman.items()}
