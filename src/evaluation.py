@@ -96,8 +96,9 @@ def plot_confusion(y_true, scores, flag_frac: float, title: str, ax=None):
     """Confusion matrix when the top ``flag_frac`` scores are flagged as anomalies."""
     y_pred = threshold_top_frac(scores, flag_frac)
     cm = confusion_matrix(y_true, y_pred)
-    ConfusionMatrixDisplay(cm, display_labels=["renew", "churn"]).plot(ax=ax, colorbar=False)
-    (ax or plt.gca()).set_title(f"{title} (top {flag_frac:.0%} flagged)")
+    disp = ConfusionMatrixDisplay(cm, display_labels=["renew", "churn"]).plot(ax=ax, colorbar=False)
+    disp.ax_.grid(False)  # the seaborn style's grid lines would run through the counts
+    disp.ax_.set_title(f"{title} (top {flag_frac:.0%} flagged)")
 
 
 def plot_roc_pr(results: dict[str, np.ndarray], y_true, figsize=(12, 5)):

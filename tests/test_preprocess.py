@@ -127,3 +127,30 @@ def test_feature_groups_partition_the_model_inputs(df: pd.DataFrame, splits):
     assert len(both) == len(parts[0]) + len(parts[2])
     with pytest.raises(KeyError):
         P.group_columns(names, ["nonsense"])
+
+
+def test_mostly_missing_column_is_scaled_by_the_iqr_of_its_observed_values(df: pd.DataFrame, splits):
+    """A column missing for more than half of the users (like age, 51% on Kaggle) must still get its own IQR.
+
+    Imputing before scaling would set both quartiles to the median, so the IQR would be 0 and the column would keep
+    its raw unit (scale 1). Scaling first fits on the observed values only.
+    """
+    train = df.loc[splits[0]].copy()
+    rng = np.random.default_rng(0)
+    train["age"] = rng.normal(30, 8, len(train)).round()
+    train.loc[rng.random(len(train)) < 0.6, "age"] = np.nan
+    observed = train["age"].dropna()
+    iqr = observed.quantile(0.75) - observed.quantile(0.25)
+
+    pre = P.build_preprocessor().fit(train)
+    sc = pre.named_transformers_["lin"].named_steps["sc"]
+    i = P.LIN_COLS.index("age")
+    assert sc.scale_[i] == pytest.approx(iqr)
+    X = pre.transform(train)
+    names = list(pre.get_feature_names_out())
+    age = X[:, names.index("lin__age")]
+    assert np.allclose(age[train["age"].isna().to_numpy()], 0)  # missing -> median = 0 on the scaled axis
+    assert "lin__missingindicator_age" in names
+
+    old = P.build_preprocessor(impute_first=True).fit(train)
+    assert old.named_transformers_["lin"].named_steps["sc"].scale_[i] == 1.0  # the flaw the new order fixes

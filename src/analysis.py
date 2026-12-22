@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable, Mapping
 
 import numpy as np
 import pandas as pd
-from scipy.stats import rankdata
+from scipy.stats import norm, rankdata
 from sklearn.cluster import KMeans
 from sklearn.metrics import average_precision_score, roc_auc_score, silhouette_score
 
@@ -121,32 +121,126 @@ def distinctive_features(
     clusters: np.ndarray,
     cols: list[str],
     top: int = 4,
+    top_rare: int = 2,
 ) -> pd.DataFrame:
-    """The ``top`` features that set each cluster apart from the non-flagged users.
+    """The features that set each cluster apart from the non-flagged users, with the unit of the effect size.
 
-    Distance = (cluster mean - normal median) / normal IQR, a robust effect size; for features whose IQR is 0 (rare
-    events such as free transactions) the normal standard deviation is used instead.
+    Effect size = (cluster mean - normal median) / normal IQR, a robust effect size (unit "IQR"). For features whose
+    IQR among normal users is 0 (rare events such as free transactions or days above 24 h) it is divided by the normal
+    standard deviation instead (unit "sd"). The two units are not comparable (a rare event has a tiny sd, so even a
+    small mean gives a large value), so each cluster lists its ``top`` IQR-unit features and, separately, its
+    ``top_rare`` sd-unit features.
     """
     flagged = np.asarray(flagged, dtype=bool)
     normal = raw.loc[~flagged, cols].astype(float)
     med = normal.median()
     q1, q3 = normal.quantile(0.25), normal.quantile(0.75)
-    scale = (q3 - q1).where(q3 > q1, normal.std()).replace(0, np.nan)
+    iqr_unit = q3 > q1
+    scale = (q3 - q1).where(iqr_unit, normal.std()).replace(0, np.nan)
     sub = raw.loc[flagged, cols].astype(float)
     rows = []
     for c in np.unique(clusters):
-        d = ((sub.loc[np.asarray(clusters) == c].mean() - med) / scale).dropna()
-        for feat in d.abs().sort_values(ascending=False).index[:top]:
-            rows.append(
-                {
-                    "cluster": c,
-                    "feature": feat,
-                    "effect size": d[feat],
-                    "cluster mean": sub.loc[np.asarray(clusters) == c, feat].mean(),
-                    "normal median": med[feat],
-                }
-            )
+        in_c = np.asarray(clusters) == c
+        d = ((sub.loc[in_c].mean() - med) / scale).dropna()
+        for unit, n in (("IQR", top), ("sd", top_rare)):
+            part = d[iqr_unit[d.index] == (unit == "IQR")]
+            for feat in part.abs().sort_values(ascending=False).index[:n]:
+                rows.append(
+                    {
+                        "cluster": c,
+                        "feature": feat,
+                        "unit": unit,
+                        "effect size": d[feat],
+                        "cluster mean": sub.loc[in_c, feat].mean(),
+                        "normal median": med[feat],
+                    }
+                )
     return pd.DataFrame(rows)
+
+
+def sign_kinds(signs: pd.DataFrame, flagged: np.ndarray, y: np.ndarray | None = None) -> pd.DataFrame:
+    """Flagged users counted by anomaly sign (a user can show several signs), with the churn rate of each group.
+
+    Answers "which kinds of anomaly are there" in readable terms, next to the K-means clusters. ``y`` (churn) is only
+    described, never used to form the groups.
+    """
+    flagged = np.asarray(flagged, dtype=bool)
+    sub = signs.loc[flagged]
+    out = pd.DataFrame({"flagged users": sub.sum(), "share of flagged": sub.mean()})
+    if y is not None:
+        yf = np.asarray(y)[flagged]
+        out["churn rate"] = [yf[sub[c].to_numpy()].mean() if sub[c].any() else np.nan for c in sub.columns]
+    out.loc["none of the signs"] = [int((~sub.any(axis=1)).sum()), float((~sub.any(axis=1)).mean())] + (
+        [yf[~sub.any(axis=1).to_numpy()].mean()] if y is not None else []
+    )
+    return out.sort_values("flagged users", ascending=False)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Uncertainty: bootstrap over test users, Wilson intervals for rates
+# ----------------------------------------------------------------------------------------------------------------------
+
+
+def bootstrap_metrics(
+    y: np.ndarray,
+    scores: Mapping[str, np.ndarray],
+    n_boot: int = 1_000,
+    k_frac: float = 0.01,
+    seed: int = 42,
+) -> pd.DataFrame:
+    """PR-AUC and precision@``k_frac`` of every method with 95% percentile intervals over bootstrap resamples of users.
+
+    The same resampled users are used for every method, so the intervals are comparable; see ``bootstrap_diff`` for a
+    paired comparison of two methods.
+    """
+    y = np.asarray(y)
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, len(y), size=(n_boot, len(y)))
+    rows = []
+    for m, s in scores.items():
+        s = np.asarray(s)
+        pr = np.array([average_precision_score(y[i], s[i]) for i in idx])
+        pk = np.array([_precision_at(y[i], s[i], k_frac) for i in idx])
+        rows.append(
+            {
+                "method": m,
+                "PR-AUC": average_precision_score(y, s),
+                "PR-AUC 2.5%": np.quantile(pr, 0.025),
+                "PR-AUC 97.5%": np.quantile(pr, 0.975),
+                f"precision@{k_frac:.0%}": _precision_at(y, s, k_frac),
+                f"precision@{k_frac:.0%} 2.5%": np.quantile(pk, 0.025),
+                f"precision@{k_frac:.0%} 97.5%": np.quantile(pk, 0.975),
+            }
+        )
+    return pd.DataFrame(rows).set_index("method")
+
+
+def bootstrap_diff(
+    y: np.ndarray, a: np.ndarray, b: np.ndarray, n_boot: int = 1_000, seed: int = 42
+) -> tuple[float, float, float]:
+    """PR-AUC(a) - PR-AUC(b) with a paired 95% bootstrap interval (both scored on the same resampled users)."""
+    y, a, b = np.asarray(y), np.asarray(a), np.asarray(b)
+    rng = np.random.default_rng(seed)
+    d = []
+    for _ in range(n_boot):
+        i = rng.integers(0, len(y), len(y))
+        d.append(average_precision_score(y[i], a[i]) - average_precision_score(y[i], b[i]))
+    full = average_precision_score(y, a) - average_precision_score(y, b)
+    return float(full), float(np.quantile(d, 0.025)), float(np.quantile(d, 0.975))
+
+
+def _precision_at(y: np.ndarray, s: np.ndarray, k_frac: float) -> float:
+    k = max(1, int(round(k_frac * len(y))))
+    return float(y[np.argsort(-s, kind="stable")[:k]].mean())
+
+
+def wilson_interval(k: np.ndarray, n: np.ndarray, z: float = 1.96) -> tuple[np.ndarray, np.ndarray]:
+    """95% Wilson score interval for a rate k / n (works for small n and for rates near 0 or 1)."""
+    k, n = np.asarray(k, float), np.asarray(n, float)
+    p = k / n
+    centre = (p + z**2 / (2 * n)) / (1 + z**2 / n)
+    half = z * np.sqrt(p * (1 - p) / n + z**2 / (4 * n**2)) / (1 + z**2 / n)
+    return centre - half, centre + half
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -159,8 +253,15 @@ SECONDS_PER_DAY = 86_400
 INJECTION_KINDS: tuple[str, ...] = ("bot", "heavy skipper", "payment irregular", "data error", "super-fan")
 
 
+HEAVY_DAY_SECS = 20 * 3_600  # same threshold as ``features.HEAVY_DAY_SECS``
+
+
 def _inject_one(d: pd.DataFrame, kind: str, rng: np.random.Generator) -> pd.DataFrame:
-    """Turn the copied rows ``d`` into anomalies of one ``kind`` (see INJECTION_KINDS)."""
+    """Turn the copied rows ``d`` into anomalies of one ``kind`` (see INJECTION_KINDS).
+
+    Only the features that define the kind are drawn; every feature that depends on them is then re-derived
+    (``_make_consistent``), so an injected user is a possible user, not a contradiction a detector could exploit.
+    """
     n = len(d)
     if kind == "bot":  # plays all day, every day, the same few songs, perfectly regularly
         plays = rng.uniform(400, 800, n)
@@ -174,19 +275,24 @@ def _inject_one(d: pd.DataFrame, kind: str, rng: np.random.Generator) -> pd.Data
     elif kind == "heavy skipper":  # starts songs and abandons almost all of them within seconds
         d["skip_ratio"] = rng.uniform(0.9, 1.0, n)
         d["completion_ratio"] = rng.uniform(0.0, 0.03, n)
-        d["secs_per_play"] = rng.uniform(5, 20, n)
-        d["mean_daily_secs"] = d["mean_daily_plays"] * d["secs_per_play"]
-        d["max_daily_secs"] = d["max_daily_plays"] * d["secs_per_play"]
+        spp = rng.uniform(5, 20, n)
+        d["mean_daily_secs"] = d["mean_daily_plays"] * spp
+        d["max_daily_secs"] = d["max_daily_plays"] * spp
         d["std_daily_secs"] = d["mean_daily_secs"] * 0.5
     elif kind == "payment irregular":  # many free or discounted renewals through many payment methods
-        d["n_free_txn"] = np.ceil(d["n_transactions"] * rng.uniform(0.5, 1.0, n))
-        d["mean_paid_ratio"] = rng.uniform(0.0, 0.3, n)
         d["n_payment_methods"] = rng.integers(4, 7, n)
         d["n_expire_before_txn"] = rng.integers(3, 9, n)
+        d["n_transactions"] = np.maximum.reduce([d["n_transactions"], d["n_payment_methods"], d["n_expire_before_txn"]])
+        d["n_free_txn"] = np.ceil(d["n_transactions"] * rng.uniform(0.5, 1.0, n))
+        d["mean_paid_ratio"] = rng.uniform(0.0, 0.3, n)
     elif kind == "data error":  # a broken logger: several days above 24 h, clipped to exactly one day
         d["n_bad_secs_days"] = rng.integers(3, 10, n)
         d["max_daily_secs"] = float(SECONDS_PER_DAY)
-        d["n_heavy_days"] = np.maximum(d["n_heavy_days"], d["n_bad_secs_days"])
+        if "days_active" in d:  # the broken days are listening days: make room for them in the active days
+            d["days_active"] = np.maximum(d["days_active"], d["n_bad_secs_days"])
+            if "observed_days" in d:
+                d["observed_days"] = np.maximum(d["observed_days"], d["days_active"])
+                d["active_ratio"] = d["days_active"] / d["observed_days"]
     elif kind == "super-fan":  # listens 18-22 h a day, every day, but to normal music in a normal way
         d["mean_daily_secs"] = rng.uniform(18, 22, n) * 3600
         d["max_daily_secs"] = np.minimum(d["mean_daily_secs"] * 1.1, SECONDS_PER_DAY)
@@ -194,12 +300,44 @@ def _inject_one(d: pd.DataFrame, kind: str, rng: np.random.Generator) -> pd.Data
         d["mean_daily_plays"] = d["mean_daily_secs"] / d["secs_per_play"].clip(150, 250)
         d["max_daily_plays"] = d["mean_daily_plays"] * 1.1
         d["active_ratio"] = 1.0
-        d["n_heavy_days"] = np.ceil(d["observed_days"] * 0.6)
     else:
         raise ValueError(f"unknown kind {kind!r}; choose from {INJECTION_KINDS}")
-    if "days_active" in d and "observed_days" in d:
+    return _make_consistent(d, kind, rng)
+
+
+def _make_consistent(d: pd.DataFrame, kind: str, rng: np.random.Generator) -> pd.DataFrame:
+    """Re-derive the features that depend on the ones an injection changed (see ``consistency_violations``)."""
+    if kind != "data error" and "days_active" in d and "observed_days" in d:
         d["days_active"] = np.round(d["active_ratio"] * d["observed_days"]).clip(lower=1)
+    if kind in ("bot", "heavy skipper", "super-fan"):
+        d["secs_per_play"] = d["mean_daily_secs"] / d["mean_daily_plays"]
+    if "days_active" in d:
+        active = d["days_active"]
+        if kind in ("bot", "super-fan"):  # how many listening days pass 20 h, given the mean and spread of a day
+            share = 1 - norm.cdf((HEAVY_DAY_SECS - d["mean_daily_secs"]) / d["std_daily_secs"].clip(lower=1))
+            d["n_heavy_days"] = np.round(active * share)
+        d["n_bad_secs_days"] = np.minimum(d["n_bad_secs_days"], active)
+        d["n_heavy_days"] = np.minimum(np.maximum(d["n_heavy_days"], d["n_bad_secs_days"]), active)
     return d
+
+
+def consistency_violations(d: pd.DataFrame, tol: float = 1e-6) -> pd.Series:
+    """Number of rows breaking each logical constraint between the per-user features.
+
+    Days above 20 h and "bad" days (above 24 h or negative) <= active days; secs_per_play = mean secs / mean plays;
+    payment counts (free, payment methods, expiry before transaction) <= transactions. A real feature row satisfies
+    all of them, and so must an injected anomaly.
+    """
+    spp = d["mean_daily_secs"] / d["mean_daily_plays"].replace(0, np.nan)
+    checks = {
+        "n_bad_secs_days > days_active": d["n_bad_secs_days"] > d["days_active"],
+        "n_heavy_days > days_active": d["n_heavy_days"] > d["days_active"],
+        "secs_per_play != mean secs / mean plays": (spp.notna() & ((d["secs_per_play"] - spp).abs() > tol * spp)),
+        "n_free_txn > n_transactions": d["n_free_txn"] > d["n_transactions"],
+        "n_payment_methods > n_transactions": d["n_payment_methods"] > d["n_transactions"],
+        "n_expire_before_txn > n_transactions": d["n_expire_before_txn"] > d["n_transactions"],
+    }
+    return pd.Series({k: int(v.sum()) for k, v in checks.items()})
 
 
 def inject_anomalies(
@@ -263,6 +401,18 @@ def detection_summary(table: pd.DataFrame, value: str = "ROC-AUC") -> pd.DataFra
     return piv
 
 
+def summary_over_seeds(table: pd.DataFrame, value: str = "ROC-AUC") -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Mean and standard deviation over injection seeds of the ``detection_summary`` pivot.
+
+    ``table`` is ``detection_by_kind`` output for several seeds stacked, with a ``seed`` column.
+    """
+    piv = [detection_summary(g.drop(columns="seed"), value) for _, g in table.groupby("seed", sort=False)]
+    stack = np.stack([p.to_numpy() for p in piv])
+    mean = pd.DataFrame(stack.mean(axis=0), index=piv[0].index, columns=piv[0].columns)
+    sd = pd.DataFrame(stack.std(axis=0, ddof=1), index=piv[0].index, columns=piv[0].columns)
+    return mean, sd
+
+
 def pr_auc_injected(real: np.ndarray, injected: np.ndarray) -> float:
     """PR-AUC of the injected rows among real + injected rows (random = injected share)."""
     y = np.r_[np.zeros(len(real)), np.ones(len(injected))]
@@ -279,19 +429,24 @@ def fit_time_curve(
     X: np.ndarray,
     sizes: Iterable[int],
     seed: int = 42,
+    repeats: int = 3,
 ) -> pd.DataFrame:
-    """Seconds to fit a fresh ``make()`` detector on seeded random subsets of ``X`` of each size.
+    """Median seconds over ``repeats`` fits of a fresh ``make()`` detector on seeded random subsets of each size.
 
-    Sizes larger than ``X`` are capped at ``len(X)`` (and duplicates dropped). Also returns the log-log slope between
-    consecutive sizes, the empirical exponent b in time ~ n^b.
+    Sizes larger than ``X`` are capped at ``len(X)`` (and duplicates dropped). The median of a few timings damps the
+    noise of a shared CPU. Also returns the log-log slope between consecutive sizes, the empirical exponent b in
+    time ~ n^b.
     """
     rng = np.random.default_rng(seed)
     rows = []
     for n in sorted({min(int(s), len(X)) for s in sizes}):
         Xn = X[np.sort(rng.choice(len(X), n, replace=False))]
-        t0 = time.perf_counter()
-        make().fit(Xn)
-        rows.append({"training users": n, "fit seconds": time.perf_counter() - t0})
+        times = []
+        for _ in range(repeats):
+            t0 = time.perf_counter()
+            make().fit(Xn)
+            times.append(time.perf_counter() - t0)
+        rows.append({"training users": n, "fit seconds": float(np.median(times))})
     out = pd.DataFrame(rows)
     out["log-log slope"] = np.r_[np.nan, np.diff(np.log(out["fit seconds"])) / np.diff(np.log(out["training users"]))]
     return out
@@ -310,6 +465,7 @@ SIGNS: dict[str, Callable[[pd.DataFrame], pd.Series]] = {
     "corrupt day (> 24 h logged)": lambda d: d["n_bad_secs_days"] > 0,
     "heavy day (> 20 h)": lambda d: d["n_heavy_days"] > 0,
     "very low activity (< 10 min a day)": lambda d: d["mean_daily_secs"] < 600,
+    "short history (<= 2 active days)": lambda d: d["days_active"] <= 2,
     "very regular (CV of daily plays < 0.2, >= 5 days)": lambda d: (
         (d["cv_daily_plays"] < 0.2) & (d["days_active"] >= 5)
     ),

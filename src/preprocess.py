@@ -58,35 +58,37 @@ def _log1p_nonneg(x: np.ndarray) -> np.ndarray:
     return np.log1p(np.clip(x, 0, None))
 
 
-def build_preprocessor(min_category_frequency: float = 0.01) -> ColumnTransformer:
-    """Median imputation (+ missing indicators), log1p for heavy tails, RobustScaler, one-hot for categoricals.
+def build_preprocessor(min_category_frequency: float = 0.01, impute_first: bool = False) -> ColumnTransformer:
+    """log1p for heavy tails, RobustScaler, median imputation (+ missing indicators), one-hot for categoricals.
 
-    RobustScaler (median / IQR) is used so that the anomalies we are looking for do not distort the scaling.
-    Categories rarer than ``min_category_frequency`` are grouped into one "infrequent" column.
+    RobustScaler (median / IQR) is used so that the anomalies we are looking for do not distort the scaling. It is
+    fitted on the **observed** values (it ignores NaN) and the missing values are imputed afterwards, with the median,
+    i.e. 0 on the scaled axis. Imputing first would put every missing value at the median before the IQR is computed:
+    for a column that is missing for more than half of the users (``age``, 51%) both quartiles then equal the median,
+    the IQR is 0 and scikit-learn falls back to scale 1, so the column would enter the models in its raw unit (years).
+    ``impute_first=True`` reproduces that earlier, flawed order; it is kept only for the "unsuccessful attempts"
+    comparison in the notebook. Categories rarer than ``min_category_frequency`` are grouped into one "infrequent"
+    column.
     """
+    imp = ("imp", SimpleImputer(strategy="median", add_indicator=True))
+    if impute_first:
+        log_steps = [
+            imp,
+            ("log", FunctionTransformer(_log1p_nonneg, feature_names_out="one-to-one")),
+            ("sc", RobustScaler()),
+        ]
+        lin_steps = [imp, ("sc", RobustScaler())]
+    else:
+        log_steps = [
+            ("log", FunctionTransformer(_log1p_nonneg, feature_names_out="one-to-one")),
+            ("sc", RobustScaler()),
+            imp,
+        ]
+        lin_steps = [("sc", RobustScaler()), imp]
     return ColumnTransformer(
         [
-            (
-                "log",
-                Pipeline(
-                    [
-                        ("imp", SimpleImputer(strategy="median", add_indicator=True)),
-                        ("log", FunctionTransformer(_log1p_nonneg, feature_names_out="one-to-one")),
-                        ("sc", RobustScaler()),
-                    ]
-                ),
-                LOG_COLS,
-            ),
-            (
-                "lin",
-                Pipeline(
-                    [
-                        ("imp", SimpleImputer(strategy="median", add_indicator=True)),
-                        ("sc", RobustScaler()),
-                    ]
-                ),
-                LIN_COLS,
-            ),
+            ("log", Pipeline(log_steps), LOG_COLS),
+            ("lin", Pipeline(lin_steps), LIN_COLS),
             (
                 "cat",
                 OneHotEncoder(

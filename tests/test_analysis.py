@@ -132,3 +132,74 @@ def test_relabel_by_size_orders_clusters_largest_first() -> None:
     out = A.relabel_by_size(labels)
     assert out.tolist() == [1, 1, 2, 0, 0, 0, 1, 0]
     assert np.array_equal(A.relabel_by_size(out), out)
+
+
+def test_real_feature_rows_are_consistent(features_df: pd.DataFrame) -> None:
+    """The constraints hold for features built from logs, so an injected row breaking them would be detectable."""
+    assert A.consistency_violations(features_df).sum() == 0
+
+
+@pytest.mark.parametrize("kind", A.INJECTION_KINDS)
+def test_injected_anomalies_are_consistent(features_df: pd.DataFrame, kind: str) -> None:
+    df = P.clean_categoricals(features_df)
+    inj, _ = A.inject_anomalies(df, n_per_kind=300, kinds=[kind], seed=5)
+    bad = A.consistency_violations(inj)
+    assert bad.sum() == 0, bad[bad > 0].to_dict()
+    if kind == "bot":  # a bot listens > 20 h on almost every day, so almost every active day is a heavy day
+        heavy = inj["mean_daily_secs"] > 21 * 3600
+        assert (inj.loc[heavy, "n_heavy_days"] >= 0.9 * inj.loc[heavy, "days_active"]).all()
+    if kind == "data error":
+        assert (inj["n_bad_secs_days"] >= 3).all() and (inj["days_active"] >= inj["n_bad_secs_days"]).all()
+        assert (inj["n_heavy_days"] >= inj["n_bad_secs_days"]).all()  # days clipped to 24 h are also > 20 h
+
+
+def test_distinctive_features_reports_units_separately():
+    rng = np.random.default_rng(0)
+    raw = pd.DataFrame(
+        {"cont": rng.normal(0, 1, 300), "rare": np.r_[np.zeros(270), np.ones(5), np.zeros(15), np.ones(10)]}
+    )
+    flagged = np.r_[np.zeros(280, bool), np.ones(20, bool)]
+    raw.loc[flagged, "cont"] += 3
+    out = A.distinctive_features(raw, flagged, np.zeros(20, int), ["cont", "rare"], top=1, top_rare=1)
+    assert dict(zip(out["feature"], out["unit"], strict=True)) == {"cont": "IQR", "rare": "sd"}
+
+
+def test_sign_kinds_counts_overlapping_signs():
+    signs = pd.DataFrame({"a": [True, True, False, False], "b": [True, False, False, True]})
+    out = A.sign_kinds(signs, np.array([True, True, True, False]), y=np.array([1, 0, 0, 1]))
+    assert out.loc["a", "flagged users"] == 2 and out.loc["a", "churn rate"] == 0.5
+    assert out.loc["b", "flagged users"] == 1
+    assert out.loc["none of the signs", "flagged users"] == 1
+
+
+def test_bootstrap_intervals_contain_the_estimate_and_diff_is_paired():
+    rng = np.random.default_rng(0)
+    y = (rng.random(2_000) < 0.1).astype(int)
+    s = y + rng.normal(0, 1, len(y))
+    res = A.bootstrap_metrics(y, {"m": s, "noise": rng.random(len(y))}, n_boot=100)
+    for m in res.index:
+        assert res.loc[m, "PR-AUC 2.5%"] <= res.loc[m, "PR-AUC"] <= res.loc[m, "PR-AUC 97.5%"]
+    assert res.loc["m", "PR-AUC 2.5%"] > res.loc["noise", "PR-AUC 97.5%"]
+    d, lo, hi = A.bootstrap_diff(y, s, s, n_boot=50)
+    assert d == lo == hi == 0  # paired: identical scores give exactly zero difference
+
+
+def test_wilson_interval():
+    lo, hi = A.wilson_interval(np.array([0, 50]), np.array([10, 100]))
+    assert lo[0] == pytest.approx(0, abs=1e-12) and 0 < hi[0] < 0.35
+    assert lo[1] < 0.5 < hi[1] and hi[1] - lo[1] == pytest.approx(0.19, abs=0.01)
+
+
+def test_summary_over_seeds_gives_mean_and_sd():
+    t = pd.DataFrame(
+        {
+            "method": ["m", "m", "m", "m"],
+            "kind": ["k", "k", "k", "k"],
+            "ROC-AUC": [0.6, 0.8, 0.7, 0.7],
+            "seed": [1, 2, 3, 4],
+        }
+    )
+    mean, sd = A.summary_over_seeds(t)
+    assert mean.loc["m", "k"] == pytest.approx(0.7) and sd.loc["m", "k"] == pytest.approx(
+        np.std([0.6, 0.8, 0.7, 0.7], ddof=1)
+    )
