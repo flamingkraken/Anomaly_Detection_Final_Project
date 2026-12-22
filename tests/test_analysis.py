@@ -143,7 +143,7 @@ def test_real_feature_rows_are_consistent(features_df: pd.DataFrame) -> None:
 def test_injected_anomalies_are_consistent(features_df: pd.DataFrame, kind: str) -> None:
     df = P.clean_categoricals(features_df)
     inj, _ = A.inject_anomalies(df, n_per_kind=300, kinds=[kind], seed=5)
-    bad = A.consistency_violations(inj)
+    bad = A.consistency_violations(inj, bad_days_are_clipped=kind == "data error")
     assert bad.sum() == 0, bad[bad > 0].to_dict()
     if kind == "bot":  # a bot listens > 20 h on almost every day, so almost every active day is a heavy day
         heavy = inj["mean_daily_secs"] > 21 * 3600
@@ -151,6 +151,9 @@ def test_injected_anomalies_are_consistent(features_df: pd.DataFrame, kind: str)
     if kind == "data error":
         assert (inj["n_bad_secs_days"] >= 3).all() and (inj["days_active"] >= inj["n_bad_secs_days"]).all()
         assert (inj["n_heavy_days"] >= inj["n_bad_secs_days"]).all()  # days clipped to 24 h are also > 20 h
+        # the clipped days are part of the listening volume: the mean holds them, and secs_per_play follows the mean
+        assert (inj["mean_daily_secs"] * inj["days_active"] >= inj["n_bad_secs_days"] * 86_400 - 1e-6).all()
+        assert (inj["mean_daily_secs"] > df["mean_daily_secs"].median()).all()
 
 
 def test_distinctive_features_reports_units_separately():

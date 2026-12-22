@@ -114,8 +114,8 @@ add("DBSCAN best summary", db_summary.to_frame())
 add("DBSCAN at knee vs chosen eps", db_knee_summary)
 parts.append(f"DBSCAN knee eps validation: PR-AUC {{average_precision_score(y_val, s_knee):.4f}}, "
              f"ROC-AUC {{roc_auc_score(y_val, s_knee):.4f}}\\n")
-parts.append(f"GMM chosen K={{gmm.n_components}} {{gmm.covariance_type}}; BIC choice K={{gmm_bic.n_components}} "
-             f"{{gmm_bic.covariance_type}} test PR-AUC {{average_precision_score(y_test, s_bic):.4f}} "
+parts.append(f"GMM chosen K={{gmm.n_components}} {{gmm.covariance_type}}; BIC choice K={{int(best_bic.n_components)}} "
+             f"{{best_bic.covariance_type}} test PR-AUC {{average_precision_score(y_test, s_bic):.4f}} "
              f"ROC-AUC {{roc_auc_score(y_test, s_bic):.4f}}\\n")
 add("MAD: feature with largest |z| among flagged (test)", top_feature[flagged].value_counts().head(15).to_frame())
 add("OC-SVM runtime", svm_runtime)
@@ -176,6 +176,8 @@ parts.append(f"AE - {{pca_det.name}} PR-AUC diff {{ae_minus_pca[0]:.4f}} "
 add("Within-group ROC-AUC (late anchor)", within)
 parts.append(f"consensus flagged share per split: {{flag_by_split.round(5).to_dict()}}\\n")
 add("Sign kinds (flagged)", kinds, fmt=".4g")
+parts.append(f"at least one sign: flagged {{any_sign[is_anom].mean():.4f}}; "
+             f"others {{any_sign[~is_anom].mean():.4f}}\\n")
 parts.append(f"finer K-means split: k = {{K_FINE}}\\n")
 add("Finer cluster profile", profile_fine.T)
 add("Finer clusters: signs", lift_fine, fmt=".3f")
@@ -184,7 +186,8 @@ parts.append(f"short history (< 5 active days): flagged {{short_all[is_anom].mea
 add("Short-history sensitivity", short_cmp)
 add("Injected: ROC-AUC sd over seeds", inj_auc_sd, fmt=".3f")
 add("Injected: caught sd over seeds", inj_caught_sd, fmt=".3f")
-parts.append(f"injection: {{N_INJ}} per kind and seed, seeds {{INJ_SEEDS}}, violations {{violations}}\\n")
+parts.append(f"injection: {{N_INJ}} per kind and seed, seeds {{INJ_SEEDS}}, violations {{violations}}; "
+             f"real test users violations {{real_violations}}\\n")
 add("R2 in DBSCAN's 10 components", r2_db.to_frame(), fmt=".3f")
 Path("{OUT / "part4_stats.md"}").write_text("\\n".join(parts))
 """

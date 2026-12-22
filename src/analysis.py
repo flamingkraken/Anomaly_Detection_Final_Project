@@ -274,7 +274,7 @@ def _inject_one(d: pd.DataFrame, kind: str, rng: np.random.Generator) -> pd.Data
         d["std_daily_secs"] = d["mean_daily_secs"] * 0.03
     elif kind == "heavy skipper":  # starts songs and abandons almost all of them within seconds
         d["skip_ratio"] = rng.uniform(0.9, 1.0, n)
-        d["completion_ratio"] = rng.uniform(0.0, 0.03, n)
+        d["completion_ratio"] = rng.uniform(0.0, 1.0, n) * np.minimum(0.03, 1 - d["skip_ratio"])
         spp = rng.uniform(5, 20, n)
         d["mean_daily_secs"] = d["mean_daily_plays"] * spp
         d["max_daily_secs"] = d["max_daily_plays"] * spp
@@ -286,13 +286,24 @@ def _inject_one(d: pd.DataFrame, kind: str, rng: np.random.Generator) -> pd.Data
         d["n_free_txn"] = np.ceil(d["n_transactions"] * rng.uniform(0.5, 1.0, n))
         d["mean_paid_ratio"] = rng.uniform(0.0, 0.3, n)
     elif kind == "data error":  # a broken logger: several days above 24 h, clipped to exactly one day
-        d["n_bad_secs_days"] = rng.integers(3, 10, n)
+        k = rng.integers(3, 10, n)
+        d["n_bad_secs_days"] = k
         d["max_daily_secs"] = float(SECONDS_PER_DAY)
         if "days_active" in d:  # the broken days are listening days: make room for them in the active days
-            d["days_active"] = np.maximum(d["days_active"], d["n_bad_secs_days"])
+            d["days_active"] = np.maximum(d["days_active"], k)
             if "observed_days" in d:
                 d["observed_days"] = np.maximum(d["observed_days"], d["days_active"])
                 d["active_ratio"] = d["days_active"] / d["observed_days"]
+            # k of the active days now read exactly 24 h; the other a days keep the user's mean and spread.
+            # Mix the two groups into the daily mean and sample sd, as the feature query would compute them.
+            active, m0, s0 = d["days_active"], d["mean_daily_secs"], d["std_daily_secs"]
+            a = active - k
+            mean = (a * m0 + k * SECONDS_PER_DAY) / active
+            ss = np.maximum(a - 1, 0) * s0**2 + a * (m0 - mean) ** 2 + k * (SECONDS_PER_DAY - mean) ** 2
+            d["mean_daily_secs"] = mean
+            d["std_daily_secs"] = np.sqrt(ss / np.maximum(active - 1, 1))
+            normal_heavy = np.minimum(d["n_heavy_days"], np.floor(a * m0 / HEAVY_DAY_SECS))
+            d["n_heavy_days"] = normal_heavy + k  # the clipped days are also > 20 h
     elif kind == "super-fan":  # listens 18-22 h a day, every day, but to normal music in a normal way
         d["mean_daily_secs"] = rng.uniform(18, 22, n) * 3600
         d["max_daily_secs"] = np.minimum(d["mean_daily_secs"] * 1.1, SECONDS_PER_DAY)
@@ -310,26 +321,52 @@ def _make_consistent(d: pd.DataFrame, kind: str, rng: np.random.Generator) -> pd
     if kind != "data error" and "days_active" in d and "observed_days" in d:
         d["days_active"] = np.round(d["active_ratio"] * d["observed_days"]).clip(lower=1)
     if kind in ("bot", "heavy skipper", "super-fan"):
-        d["secs_per_play"] = d["mean_daily_secs"] / d["mean_daily_plays"]
+        d["n_bad_secs_days"] = 0  # the listening time was redrawn, so the copied user's broken days are gone
     if "days_active" in d:
         active = d["days_active"]
+        one = active == 1  # a single listening day has no spread, and its maximum is its mean
+        d.loc[one, "std_daily_secs"] = 0.0
+        d.loc[one, "max_daily_secs"] = d.loc[one, "mean_daily_secs"]
+        d.loc[one, "max_daily_plays"] = d.loc[one, "mean_daily_plays"]
+        d.loc[one, "cv_daily_plays"] = 0.0
         if kind in ("bot", "super-fan"):  # how many listening days pass 20 h, given the mean and spread of a day
             share = 1 - norm.cdf((HEAVY_DAY_SECS - d["mean_daily_secs"]) / d["std_daily_secs"].clip(lower=1))
             d["n_heavy_days"] = np.round(active * share)
+        if kind != "data error":
+            # a day above 20 h exists exactly when the maximum is above 20 h, and the heavy days fit in the total time
+            heavy_max = d["max_daily_secs"] > HEAVY_DAY_SECS
+            d["n_heavy_days"] = np.where(heavy_max, np.maximum(d["n_heavy_days"], 1), 0)
+            fit = np.floor(d["mean_daily_secs"] * active / HEAVY_DAY_SECS)
+            d["n_heavy_days"] = np.where(heavy_max, np.clip(d["n_heavy_days"], 1, fit.clip(lower=1)), 0)
         d["n_bad_secs_days"] = np.minimum(d["n_bad_secs_days"], active)
-        d["n_heavy_days"] = np.minimum(np.maximum(d["n_heavy_days"], d["n_bad_secs_days"]), active)
+        d["n_heavy_days"] = np.minimum(d["n_heavy_days"], active)
+    if kind in ("bot", "heavy skipper", "super-fan", "data error"):
+        d["secs_per_play"] = d["mean_daily_secs"] / d["mean_daily_plays"]
     return d
 
 
-def consistency_violations(d: pd.DataFrame, tol: float = 1e-6) -> pd.Series:
+def consistency_violations(d: pd.DataFrame, tol: float = 1e-6, bad_days_are_clipped: bool = False) -> pd.Series:
     """Number of rows breaking each logical constraint between the per-user features.
 
-    Days above 20 h and "bad" days (above 24 h or negative) <= active days; secs_per_play = mean secs / mean plays;
-    payment counts (free, payment methods, expiry before transaction) <= transactions. A real feature row satisfies
-    all of them, and so must an injected anomaly.
+    Days above 20 h and "bad" days <= active days; heavy days fit in the total listening time and exist exactly when
+    the maximum day is above 20 h; one active day has sd 0 and maximum = mean; max >= mean; skip + completion <= 1;
+    secs_per_play = mean secs / mean plays; payment counts (free, payment methods, expiry before transaction) <=
+    transactions. A real feature row satisfies all of them, and so must an injected anomaly.
+
+    With ``bad_days_are_clipped`` (injected rows) every bad day is a day clipped to 24 h, so the total listening time
+    must also hold the bad days. In real data a bad day can be a negative one, clipped to 0, so this check is off.
     """
     spp = d["mean_daily_secs"] / d["mean_daily_plays"].replace(0, np.nan)
+    total = d["mean_daily_secs"] * d["days_active"]
+    one = d["days_active"] == 1
+    slack = 1 + tol
     checks = {
+        "heavy days x 20 h > total time": d["n_heavy_days"] * HEAVY_DAY_SECS > total * slack,
+        "heavy days > 0 != max > 20 h": (d["n_heavy_days"] > 0) != (d["max_daily_secs"] > HEAVY_DAY_SECS),
+        "one active day with sd > 0 or max != mean": one
+        & ((d["std_daily_secs"] > tol) | ((d["max_daily_secs"] - d["mean_daily_secs"]).abs() > tol * slack * 1e3)),
+        "max < mean": d["max_daily_secs"] * slack < d["mean_daily_secs"],
+        "skip + completion > 1": d["skip_ratio"] + d["completion_ratio"] > 1 + tol,
         "n_bad_secs_days > days_active": d["n_bad_secs_days"] > d["days_active"],
         "n_heavy_days > days_active": d["n_heavy_days"] > d["days_active"],
         "secs_per_play != mean secs / mean plays": (spp.notna() & ((d["secs_per_play"] - spp).abs() > tol * spp)),
@@ -337,6 +374,8 @@ def consistency_violations(d: pd.DataFrame, tol: float = 1e-6) -> pd.Series:
         "n_payment_methods > n_transactions": d["n_payment_methods"] > d["n_transactions"],
         "n_expire_before_txn > n_transactions": d["n_expire_before_txn"] > d["n_transactions"],
     }
+    if bad_days_are_clipped:
+        checks["bad days x 24 h > total time"] = d["n_bad_secs_days"] * SECONDS_PER_DAY > total * slack
     return pd.Series({k: int(v.sum()) for k, v in checks.items()})
 
 
