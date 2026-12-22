@@ -42,8 +42,16 @@ notebook there. Only aggregate tables, figures and the executed notebook are wri
 
 1. On Kaggle, open the [competition rules](https://www.kaggle.com/c/kkbox-churn-prediction-challenge/rules) and accept them.
 2. Kaggle → Settings → API → create a token (`KAGGLE_API_TOKEN` environment variable or `kaggle.json`; never commit it).
-3. `kaggle kernels push -p kaggle/part3` (change the `id` in `kernel-metadata.json` to your user name first), wait
-   for it to finish, then `kaggle kernels output <user>/kkbox-anomaly-part3 -p <folder>`.
+3. `kaggle kernels push -p kaggle/part4` (change the `id` in `kernel-metadata.json` to your user name first), wait
+   for it to finish (about 2 hours on a Kaggle CPU), then `kaggle kernels output <user>/kkbox-anomaly-part4 -p <folder>`.
+   This kernel executes the **whole** notebook (sections 1–14) and writes the executed notebook, the figures and
+   `part4_stats.md` (every table the Markdown takeaways quote). `kaggle/part1`–`part3` are the earlier, partial runs.
+
+Reproducibility: features, split and all non-deep methods give identical numbers on every Kaggle run. The neural
+networks (autoencoder, Deep SVDD) run single-threaded in float64 with fixed seeds and are reported as three-seed
+ensembles, but still differ between Kaggle machines (different CPUs take different floating-point code
+paths; the autoencoder can even pick a different architecture); pinning MKL's compatible mode and PyTorch's generic kernels did not remove this and made them 1.6–2.5× slower,
+so it is not used. The notebook quotes both networks' results as ranges over two identical runs.
 
 **Local route (optional, needs ~35 GB of disk).** `python scripts/download_data.py` downloads and extracts
 `train_v2.csv`, `user_logs_v2.csv`, `transactions_v2.csv`, `transactions.csv` (the transaction history to 2017-02-28,
@@ -54,12 +62,12 @@ must not be shared with anyone who hasn't accepted the rules. So: each partner d
 account, the data never goes into git (see `.gitignore`), it is not attached to the submission, and the notebook shows
 only aggregated results and derived features, never raw records or user IDs (`msno`).
 
-To try the pipeline before the download finishes: `python scripts/make_sample_data.py`, then set
-`RAW_DIR = ROOT / "data" / "sample"` in the notebook's setup cell.
+To try the pipeline without the real data: `python scripts/make_sample_data.py`, then run the notebook with
+`KKBOX_RAW_DIR=data/sample` (this is what `pytest -m slow` does).
 
 ## Running
-Open `notebooks/anomaly_detection.ipynb` and run all cells. `SAMPLE_USERS` (setup cell) controls how many users are
-used (default 200k). The per-user feature table is cached in `data/processed/` after the first run.
+Open `notebooks/anomaly_detection.ipynb` and run all cells. The environment variables `KKBOX_RAW_DIR` (default
+`data/raw`) and `KKBOX_SAMPLE_USERS` (default 200,000 train users; `0` = all) control the input. The per-user feature table is cached in `data/processed/` after the first run.
 
 ## Evaluation protocol
 Unsupervised models are fit on the train split **without labels**. Churn (`is_churn`) is used only to choose
@@ -70,4 +78,5 @@ Main metrics: PR-AUC and precision@k, because churners are a minority and retent
 
 ## Status
 See `PLAN.md` for the staged plan. Parts 1–3 (EDA and preprocessing; methods 1–2; PCA, autoencoder and Deep SVDD)
-are on branch `part1-eda-preprocessing` (PR #1). Comparison, characterisation, bonus and report follow.
+are merged (PR #1). Part 4 (comparison, method agreement and consensus, characterisation of the anomalies, bonus:
+synthetic anomalies and scalability) is on branch `part4-comparison-characterisation`. The report follows.

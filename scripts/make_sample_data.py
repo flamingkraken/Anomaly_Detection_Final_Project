@@ -4,7 +4,7 @@ For testing the pipeline only -- never use these numbers in the report.
 
 Usage:
   python scripts/make_sample_data.py            # writes to data/sample/
-  then in the notebook set RAW_DIR = "../data/sample"
+  then run the notebook with KKBOX_RAW_DIR=data/sample
 """
 
 from __future__ import annotations
