@@ -90,7 +90,7 @@ process monitoring, it must balance detection against false alarms: every flag c
 + How well do the anomalies line up with *churn*, the business outcome that the data records?
 
 *Approach.* We build one row per user, fit every detector on a training split without labels, tune it on a validation
-split and evaluate it once on a test split. We then look at what the methods flag together, and check them
+split and evaluate it on a separate test split. We then look at what the methods flag together, and check them
 on synthetic anomalies whose type we know.
 
 = Data
@@ -299,7 +299,7 @@ stratified by churn, which is #pc(val(N.eda.splits, "test", "churn rate"), d: 1)
 
 *One rule for every method.* A detector is fitted on the training split without labels and returns a score, where higher
 means more anomalous. Each hyperparameter setting is scored on the validation split, and the setting with the highest
-validation PR-AUC is kept. The test split is used once per method, for the results in this report. Methods whose
+validation PR-AUC is kept. No setting is chosen on the test split. It is not untouched, however: earlier versions of the pipeline were scored on the same users (@sec-limits). Methods whose
 result depends noticeably on the random seed (Isolation Forest, GMM and both neural networks) are tuned on the mean of three seeds, and
 the final model averages the scores of three seeds (an _ensemble_).
 
@@ -679,7 +679,7 @@ chart, PCA has a power of #pc(cm("pca").TP / S.test_churners, d: 1) at a false-a
 
 *A one-line rule is hard to beat.* "Auto-renewal is off" flags #pc(S.rule_flags, d: 1) of the test users, of whom #pc(S.rule_precision, d: 1) churn, and reaches a PR-AUC of #f(rule.at("PR-AUC")), above every detector. The rule uses what the
 labels taught us in the exploratory analysis, while the detectors never see a label in training. At the top of the list the rule is strong too: the users it flags are tied, and #pc(S.rule_precision) of any random part of them churn on average. The autoencoder (precision\@1% #p1("ae"), 95% interval #p1ci("ae")) and PCA (#p1("pca"), #p1ci("pca")) are not
-clearly better, and the other seven methods are worse. Only the consensus of all nine (@sec-agree) has a clearly purer top 1% (#f(consensus.at("precision@1%"), d: 2)). So anomaly detection does not replace a churn model. We use it for the anomalies that have nothing to do with churn.
+clearly better. The Isolation Forest is lower (#p1("iforest")), but its interval (#p1ci("iforest")) just reaches the rule's value; the other six methods are worse. Only the consensus of all nine (@sec-agree) has a clearly purer top 1% (#f(consensus.at("precision@1%"), d: 2)). So anomaly detection does not replace a churn model. We use it for the anomalies that have nothing to do with churn.
 
 == Do the methods agree? <sec-agree>
 
@@ -907,13 +907,14 @@ Most of the work went into getting the data right. @tab-attempts lists what fail
 )
 
 #let half = st("Bootstrap 95% intervals (test)").rows.map(r => (r.at("PR-AUC 97.5%") - r.at("PR-AUC 2.5%")) / 2)
-== Limitations
+== Limitations <sec-limits>
 
 - *Churn is a proxy.* It measures only one consequence of being unusual. The injected anomalies are independent of it, but they reflect our own idea of what an anomaly looks like.
 - *Tuning used labels.* The settings, including PCA's number of components, were chosen by validation PR-AUC. In a deployment without labels the results would probably be somewhat lower.
 - *The test split is not untouched.* Earlier versions of the pipeline (@tab-attempts) were scored on the same test users, although no setting was chosen on them.
 - *A short window.* Listening is observed for a median of #f(S.observed_days, d: 0) days in a single month, so seasonal effects and slow changes are invisible.
 - *Subsamples.* LOF, DBSCAN, the GMM and the One-Class SVM are fitted on part of the training data.
+- *Redundant inputs.* A missing age is marked by two almost identical columns, our own flag and the imputer's indicator, so it counts about twice in the distances. The flag "has a transaction" is 1 for every user and carries no information. We did not test how much removing them would change the results.
 - *Uncertainty.* A PR-AUC on the test split is uncertain by about ±#f(calc.min(..half))–#f(calc.max(..half)), and precision\@1% rests on 286 users, so neighbours in the ranking should not be separated.
 
 == What we learned
