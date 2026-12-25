@@ -82,6 +82,7 @@ from the outputs of the Kaggle runs. `tests/test_report.py` checks that the stat
 settings, "best", "lowest", ...) agree with these numbers.
 ```bash
 python report/extract_numbers.py <final run> <repeat run> <run before the scaling fix>   # only after a new Kaggle run
+python report/make_graphs.py                                                             # numbers.json -> summary graphs
 python report/build_report.py                                                            # report.typ -> report.pdf
 ```
 Each argument of the first script is a folder with the outputs of the `kaggle/part4` kernel.

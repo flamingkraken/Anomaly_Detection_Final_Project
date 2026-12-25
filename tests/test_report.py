@@ -254,3 +254,39 @@ def test_sources_of_the_pca_error(numbers):
     assert sum(r["share of SPE (flagged)"] for r in skipping) > 0.5 and min(r["explained"] for r in skipping) > 0.8
     contract = [share[k] for k in ("last_plan_days", "n_free_txn")]
     assert all(0.2 < r["explained"] < 0.3 for r in contract)
+
+
+def test_blind_spots_and_two_yardsticks(numbers):
+    kinds = ["bot", "heavy skipper", "payment irregular", "data error", "super-fan"]
+    weakest = {m: min(r[k] for k in kinds) for m, r in by_name(numbers["stats"]["Injected: caught"]).items()}
+    blind = {m for m, v in weakest.items() if v < 2 / 3}
+    assert blind == {"Robust z-score (MAD)", "Isolation Forest", "GMM", "Autoencoder"}
+    assert max(weakest, key=weakest.get) == "LOF"
+    mean = column(numbers["stats"]["Injected: ROC-AUC"], "mean")
+    order = sorted(mean, key=mean.get, reverse=True)
+    assert [order.index(m) for m in ("LOF", "Autoencoder", "Isolation Forest")] == [0, 7, 8]
+    moved = {m: abs(order.index(m) - CHURN.index(m)) for m in CHURN}
+    assert set(sorted(moved, key=moved.get)[-3:]) == {"LOF", "Autoencoder", "Isolation Forest"}
+
+
+def test_good_anomalies(numbers):
+    heavy = by_name(numbers["stats"]["Sign kinds (flagged)"])["heavy day (> 20 h)"]["churn rate"]
+    churn = by_name(numbers["stats"]["Finer cluster profile"])["churn rate"]
+    assert churn["not flagged"] < heavy < min(churn[f"cluster {i}"] for i in range(4))
+
+
+def test_rule_against_the_best_detector(numbers):
+    rule = numbers["stats"]["Reference rule (test)"]["rows"][0]["PR-AUC"]
+    pca = by_name(numbers["stats"]["Bootstrap 95% intervals (test)"])["PCA (SPE)"]
+    assert pca["PR-AUC"] < rule < pca["PR-AUC 97.5%"]  # ahead, but PCA's interval just reaches it
+
+
+def test_graphs_show_the_committed_numbers(tmp_path):
+    spec = importlib.util.spec_from_file_location("make_graphs", REPORT / "make_graphs.py")
+    graphs = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(graphs)
+    graphs.main(tmp_path)
+    source = (REPORT / "report.typ").read_text(encoding="utf-8")
+    for name in graphs.GRAPHS:
+        assert f'graph("{name}"' in source
+        assert (REPORT.parent / "figures" / f"{name}.svg").exists() and (tmp_path / f"{name}.svg").stat().st_size > 5000
