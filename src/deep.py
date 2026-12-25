@@ -186,6 +186,12 @@ class DeepSVDD(Detector):
 
     ``pretrain_epochs`` > 0 first trains phi as the encoder of an autoencoder (with a bias-free decoder) and uses those
     weights to initialise phi and compute c, as in the original paper; 0 starts from random weights.
+
+    ``objective="soft-boundary"`` learns a radius R as well: minimise R^2 + 1/nu * mean max(0, ||phi(x) - c||^2 - R^2).
+    Only users outside the sphere are pulled in, so users already inside stop shrinking towards c. As in the paper,
+    the first ``warmup`` epochs use the one-class objective; then R^2 is set after every epoch to the (1 - nu) quantile
+    of the training distances. Training runs for all ``epochs``: the loss falls whenever R shrinks, so a lower held-out
+    loss would not mean a better model. The score is ||phi(x) - c||^2 - R^2 (positive = outside the sphere).
     """
 
     name = "Deep SVDD"
@@ -206,7 +212,15 @@ class DeepSVDD(Detector):
         holdout: float = 0.1,
         eps: float = 0.1,
         random_state: int = 42,
+        objective: str = "one-class",
+        nu: float = 0.05,
+        warmup: int = 10,
     ) -> None:
+        if objective not in {"one-class", "soft-boundary"}:
+            raise ValueError(f"unknown objective {objective!r}")
+        if not 0 < nu <= 1:
+            raise ValueError(f"nu must be in (0, 1], got {nu}")
+        self.objective, self.nu, self.warmup = objective, nu, warmup
         self.rep_dim, self.hidden = rep_dim, tuple(hidden)
         self.pretrain_epochs, self.epochs, self.batch_size, self.lr = pretrain_epochs, epochs, batch_size, lr
         self.weight_decay, self.patience, self.holdout = weight_decay, patience, holdout
@@ -246,11 +260,47 @@ class DeepSVDD(Detector):
         c[(c.abs() < self.eps) & (c < 0)] = -self.eps
         c[(c.abs() < self.eps) & (c >= 0)] = self.eps
         self.c_ = c
+        self.r2_ = 0.0
+        if self.objective == "soft-boundary":
+            self.history_ = self._run_soft_boundary(X_fit, X_hold)
+            return self
         trainer = _Trainer(
             self.epochs, self.batch_size, self.lr, self.weight_decay, self.patience, self.random_state, self.min_delta
         )
         self.history_ = trainer.run(self.model_, self._rows, X_fit, X_hold)
         return self
+
+    def _run_soft_boundary(self, X_fit: torch.Tensor, X_hold: torch.Tensor) -> list[dict]:
+        """Warm-up with the one-class objective, then the soft-boundary objective with R^2 updated after each epoch."""
+        opt = torch.optim.Adam(self.model_.parameters(), lr=self.lr, weight_decay=self.weight_decay)
+        gen = torch.Generator().manual_seed(self.random_state)
+        history = []
+        for epoch in range(1, self.epochs + 1):
+            soft = epoch > self.warmup
+            self.model_.train()
+            perm = torch.randperm(len(X_fit), generator=gen)
+            total = 0.0
+            for i in range(0, len(X_fit), self.batch_size):
+                batch = X_fit[perm[i : i + self.batch_size]]
+                dist = self._rows(self.model_, batch)
+                loss = self.r2_ + torch.relu(dist - self.r2_).mean() / self.nu if soft else dist.mean()
+                opt.zero_grad()
+                loss.backward()
+                opt.step()
+                total += dist.detach().sum().item()
+            if epoch >= self.warmup:
+                self.r2_ = float(np.quantile(_batched(self.model_, X_fit, self._rows), 1 - self.nu))
+            held_out = _batched(self.model_, X_hold, self._rows)
+            history.append(
+                {
+                    "epoch": epoch,
+                    "train_loss": total / len(X_fit),  # mean squared distance to c, comparable between objectives
+                    "holdout_loss": float(held_out.mean()),
+                    "r2": self.r2_,
+                    "holdout_outside": float((held_out > self.r2_).mean()),
+                }
+            )
+        return history
 
     def collapse_stats(self, X: np.ndarray) -> dict[str, float]:
         """How close the representation is to the trivial 'everything at c' solution (hypersphere collapse).
@@ -277,4 +327,4 @@ class DeepSVDD(Detector):
         return _batched(self.model_, torch.as_tensor(np.asarray(X, dtype=np.float64)), lambda m, x: m(x))
 
     def score(self, X: np.ndarray) -> np.ndarray:
-        return _batched(self.model_, torch.as_tensor(np.asarray(X, dtype=np.float64)), self._rows)
+        return _batched(self.model_, torch.as_tensor(np.asarray(X, dtype=np.float64)), self._rows) - self.r2_
