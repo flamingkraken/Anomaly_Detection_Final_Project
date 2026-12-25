@@ -173,6 +173,22 @@ def test_deep_svdd_interval(numbers):
     assert rows["Deep SVDD"][high] < rows["One-Class SVM"][low]  # but not the One-Class SVM
 
 
+def test_top_of_the_list_against_the_rule(numbers):
+    """The Isolation Forest's interval reaches the precision of "auto-renew off"; six methods lie below it."""
+    rows, rule = by_name(numbers["stats"]["Bootstrap 95% intervals (test)"]), numbers["scalar"]["rule_precision"]
+    assert rows["Isolation Forest"]["precision@1%"] < rule < rows["Isolation Forest"]["precision@1% 97.5%"]
+    others = [m for m in CHURN if m not in ("PCA (SPE)", "Autoencoder", "Isolation Forest")]
+    assert len(others) == 6 and max(rows[m]["precision@1% 97.5%"] for m in others) < rule
+
+
+def test_redundant_inputs(numbers):
+    """The missing-age flag and the imputer's indicator differ only for invalid ages; every user has a transaction."""
+    seen = by_name(numbers["eda"]["describe"])
+    missing = by_name(numbers["eda"]["missing"])["age"]["missing share"]
+    assert 0 <= missing - seen["age_missing"]["mean"] < 0.001
+    assert seen["has_txn"]["min"] == seen["has_txn"]["max"] == 1
+
+
 def test_agreement(numbers):
     votes = [r["churn_rate"] for r in numbers["stats"]["Churn rate by number of methods flagging (top 5%)"]["rows"]]
     assert votes[:9] == sorted(votes[:9])
