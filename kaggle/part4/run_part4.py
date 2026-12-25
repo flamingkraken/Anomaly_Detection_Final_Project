@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 REPO = "https://github.com/flamingkraken/anomaly_detection_final_project"
-BRANCH = os.environ.get("KKBOX_BRANCH", "main")
+BRANCH = os.environ.get("KKBOX_BRANCH", "soft-boundary-svdd")  # back to "main" before merging
 WORK = Path("/kaggle/working")
 TMP = Path("/tmp/kkbox")  # outside /kaggle/working, so the competition data is never part of the kernel output
 CODE = TMP / "code"
@@ -188,6 +188,8 @@ add("Injected: ROC-AUC sd over seeds", inj_auc_sd, fmt=".3f")
 add("Injected: caught sd over seeds", inj_caught_sd, fmt=".3f")
 parts.append(f"injection: {{N_INJ}} per kind and seed, seeds {{INJ_SEEDS}}, violations {{violations}}; "
              f"real test users violations {{real_violations}}\\n")
+add("search_soft", search_soft)
+add("Soft-boundary Deep SVDD (test)", soft_cmp)
 add("R2 in DBSCAN's 10 components", r2_db.to_frame(), fmt=".3f")
 Path("{OUT / "part4_stats.md"}").write_text("\\n".join(parts))
 """

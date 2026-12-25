@@ -115,3 +115,22 @@ def test_deep_svdd_collapse_stats(planted):
     assert st["||c||"] >= 0.1 * np.sqrt(8) - 1e-9  # every |c_j| >= eps = 0.1
     assert st["mean ||phi(x) - c||"] > 0 and st["mean std of phi(x) per dim"] > 0
     assert st["distance / ||c||"] == pytest.approx(st["mean ||phi(x) - c||"] / st["||c||"])
+
+
+def test_soft_boundary_keeps_about_nu_outside(planted):
+    X_train, X_test, _ = planted
+    kw = dict(rep_dim=8, hidden=(16,), pretrain_epochs=5, epochs=20, warmup=5, batch_size=64, random_state=0)
+    m = deep.DeepSVDD(objective="soft-boundary", nu=0.1, **kw).fit(X_train)
+    assert len(m.history_) == 20 and m.r2_ > 0
+    assert m.history_[3]["r2"] == 0 < m.history_[4]["r2"]  # the radius is set when the warm-up ends
+    assert 0.05 < (m.score(X_train) > 0).mean() < 0.2  # nu = share of training users outside the sphere
+    np.testing.assert_allclose(m.score(X_test) + m.r2_, ((m.embed(X_test) - m.c_.numpy()) ** 2).sum(axis=1), rtol=1e-5)
+    again = deep.DeepSVDD(objective="soft-boundary", nu=0.1, **kw).fit(X_train)
+    np.testing.assert_array_equal(m.score(X_test), again.score(X_test))
+
+
+def test_soft_boundary_rejects_bad_arguments():
+    with pytest.raises(ValueError, match="objective"):
+        deep.DeepSVDD(objective="hard")
+    with pytest.raises(ValueError, match="nu"):
+        deep.DeepSVDD(nu=0)
