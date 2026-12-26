@@ -2,9 +2,9 @@
 
 Final project: Statistical Monitoring & Anomaly Detection.
 
-**Research question:** can we automatically find KKBox subscribers whose listening and payment behaviour is unusual,
-characterise the kinds of anomalies that exist (suspected bots, heavy skippers, payment irregularities, super-fans,
-data errors), and how well do these anomalies line up with churn?
+**Research question:** can we find KKBox subscribers whose listening and payment behaviour is unusual, without any label
+that says who is unusual? Which detector should we trust, and what kinds of unusual users are there? Churn is only a
+secondary check at the end.
 
 Data: [WSDM — KKBox's Churn Prediction Challenge](https://www.kaggle.com/c/kkbox-churn-prediction-challenge), v2 files.
 
@@ -17,11 +17,14 @@ notebooks/anomaly_detection.ipynb   main notebook (all tasks, in report order)
 src/features.py                     DuckDB feature engineering: one row per user
 src/eda.py                          EDA summary tables (aggregates only)
 src/preprocess.py                   imputation, log1p, RobustScaler, one-hot, feature groups, train/val/test split
-src/detectors.py                    robust z-score, LOF, DBSCAN, Isolation Forest, GMM, One-Class SVM, PCA (SPE/T²),
-                                    one fit/score interface + grid search on validation
+src/detectors.py                    robust z-score, kNN distance, LOF, DBSCAN, Isolation Forest, GMM, One-Class SVM,
+                                    PCA (SPE + T²): one fit/score interface
+src/labelfree.py                    choosing and judging detectors without labels (stability rule, removal test, ranking)
+src/analysis.py                     planted anomalies, agreement, kinds of anomaly, bootstrap, run times
+src/export.py                       writes the result tables of a run as JSON for the report
 src/deep.py                         PyTorch autoencoder and Deep SVDD
 src/evaluation.py                   shared metrics and plots (ROC/PR, precision@k, confusion matrix, silhouette)
-kaggle/partN/                       Kaggle kernels that run the notebook on the real data (data never leaves Kaggle)
+kaggle/unsupervised/                 Kaggle kernel that runs the notebook on the real data (data never leaves Kaggle)
 tests/                              pytest suite on synthetic data (`pytest`, `pytest -m slow` runs the notebook)
 scripts/download_data.py            downloads + extracts the v2 files from Kaggle into data/raw/
 scripts/make_sample_data.py         small SYNTHETIC dataset with the same columns, for testing only
@@ -45,16 +48,13 @@ notebook there. Only aggregate tables, figures and the executed notebook are wri
 
 1. On Kaggle, open the [competition rules](https://www.kaggle.com/c/kkbox-churn-prediction-challenge/rules) and accept them.
 2. Kaggle → Settings → API → create a token (`KAGGLE_API_TOKEN` environment variable or `kaggle.json`; never commit it).
-3. `kaggle kernels push -p kaggle/part4` (change the `id` in `kernel-metadata.json` to your user name first), wait
-   for it to finish (about 2 hours on a Kaggle CPU), then `kaggle kernels output <user>/kkbox-anomaly-part4 -p <folder>`.
-   This kernel executes the **whole** notebook (sections 1–14) and writes the executed notebook, the figures and
-   `part4_stats.md` (every table the Markdown takeaways quote). `kaggle/part1`–`part3` are the earlier, partial runs.
+3. `kaggle kernels push -p kaggle/unsupervised` (change the `id` in `kernel-metadata.json` to your user name first), wait
+   for it to finish (two to three hours on a Kaggle CPU), then download its output. The kernel executes the **whole**
+   notebook and writes the executed notebook, the figures and `numbers.json` (every result table, full precision).
+   `kaggle/part1`–`part4` belong to earlier versions of the notebook, whose settings were tuned on churn.
 
-Reproducibility: features, split and all non-deep methods give identical numbers on every Kaggle run. The neural
-networks (autoencoder, Deep SVDD) run single-threaded in float64 with fixed seeds and are reported as three-seed
-ensembles, but still differ between Kaggle machines (different CPUs take different floating-point code
-paths; the autoencoder can even pick a different architecture); pinning MKL's compatible mode and PyTorch's generic kernels did not remove this and made them 1.6–2.5× slower,
-so it is not used. The notebook quotes the results of both networks from two runs.
+Reproducibility: fixed seeds everywhere. The two neural networks run single-threaded in float64 and are averaged over
+three seeds, but can still differ slightly between processors.
 
 **Local route (optional, needs ~35 GB of disk).** `python scripts/download_data.py` downloads and extracts
 `train_v2.csv`, `user_logs_v2.csv`, `transactions_v2.csv`, `transactions.csv` (the transaction history to 2017-02-28,
@@ -73,24 +73,24 @@ Open `notebooks/anomaly_detection.ipynb` and run all cells. The environment vari
 `data/raw`) and `KKBOX_SAMPLE_USERS` (default 200,000 train users; `0` = all) control the input. The per-user feature table is cached in `data/processed/` after the first run.
 
 ## Evaluation protocol
-Unsupervised models are fit on the train split **without labels**. Churn (`is_churn`) is used only to choose
-hyperparameters on the validation split and to report results on the test split (60/20/20, stratified).
-Features use only information from before the outcome: payments dated before 1 March 2017 and listening before the
-expiry of each user's current membership (see the notebook, section 2.1, and `src/features.py`).
-Main metrics: PR-AUC and precision@k, because churners are a minority and retention teams act on the top-k users.
+Labels choose nothing. The rules are in `PLAN.md` and were committed before the final run:
+* **relative** (which setting): one label-free rule per method, such as BIC or stability on two halves of the data;
+* **internal** (which method): removal test, detection power on planted anomalies (OC curves), stability; best mean rank;
+* **external** (does it match outside knowledge): churn, once, at the end.
+
+`is_churn` is otherwise used only to check the data and to give the splits equal shares of churners. Features use only
+information from before the outcome (see the notebook, section 2.1, and `src/features.py`).
 
 ## Building the report
 The report never contains a result typed by hand: its text looks every number up in `report/numbers.json`, which is built
-from the outputs of the Kaggle runs. `tests/test_report.py` checks that the statements in the text (rankings, chosen
+from the output of the Kaggle run. `tests/test_report.py` checks that the statements in the text (rankings, chosen
 settings, "best", "lowest", ...) agree with these numbers.
 ```bash
-python report/extract_numbers.py <final run> <repeat run> <run before the scaling fix>   # only after a new Kaggle run
-python report/make_graphs.py                                                             # numbers.json -> summary graphs
-python report/build_report.py                                                            # report.typ -> report.pdf
+python report/update_numbers.py <folder with the run's output>   # only after a new Kaggle run
+python report/make_graphs.py                                     # numbers.json -> graphs
+python report/build_report.py                                    # report.typ -> report.pdf
 ```
-Each argument of the first script is a folder with the outputs of the `kaggle/part4` kernel.
 
 ## Status
-See `PLAN.md` for the staged plan. Parts 1–4 (EDA and preprocessing, nine detectors, comparison, characterisation of the
-anomalies, synthetic anomalies, scalability) are merged, and the report is in `report/report.pdf`. The final
-Kaggle run (`fcc63a3`) is done. `python scripts/build_submission.py <run folder> <output.zip>` builds the ZIP to submit.
+Final run: `a09b21f`. The report is `report/report.pdf`. `python scripts/build_submission.py <run folder> <output.zip>`
+builds the ZIP to submit.

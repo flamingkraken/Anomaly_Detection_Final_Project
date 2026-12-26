@@ -1,7 +1,6 @@
 """Draw the summary graphs of the report from ``numbers.json`` (the outputs of the Kaggle run) into ``figures/``.
 
-No data is needed: every mark is a value of the run, or a sum or difference of such values.
-Usage: ``python report/make_graphs.py``.
+No data is needed: every mark is a value of the run. Usage: ``python report/make_graphs.py``.
 """
 
 from __future__ import annotations
@@ -15,19 +14,21 @@ import matplotlib
 
 matplotlib.use("agg")
 import matplotlib.pyplot as plt
+import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
 ROOT = Path(__file__).resolve().parents[1]
 BLUE, ORANGE = "#257de0", "#f47230"  # the subject and its contrast (a pair that colour-blind readers can separate)
 GREY, INK, MUTED, GRID = "#b9bec5", "#191919", "#5f6670", "#e6e8eb"
-SHORT = {"Robust z-score (MAD)": "Robust z-score", "PCA (SPE)": "PCA"}
-Table = dict[str, Any]
+SHORT = {"Robust z-score (MAD)": "Robust z-score", "PCA (SPE + T²)": "PCA"}
+KINDS = ["Heavy listeners", "Barely active", "Skippers", "One-day visitors"]
+Numbers = dict[str, Any]
 
 
-def by_name(table: Table) -> dict[str, dict[str, Any]]:
-    """The rows of a table by the value in their first column."""
-    return {str(next(iter(r.values()))): r for r in table["rows"]}
+def rows(n: Numbers, table: str) -> dict[str, dict[str, Any]]:
+    """The rows of a table by their name."""
+    return {str(r["row"]): r for r in n["tables"][table]}
 
 
 def short(method: str) -> str:
@@ -35,267 +36,403 @@ def short(method: str) -> str:
     return SHORT.get(method, method)
 
 
-def style(ax: Axes, title: str, grid: str | None = "x") -> None:
-    """Title at the left, no frame, and light grid lines along one axis."""
-    ax.set_title(title, loc="left", fontsize=8.6, fontweight="bold", color=INK, pad=7)
-    ax.spines[:].set_visible(False)
-    ax.tick_params(length=0, labelsize=7.8, labelcolor=INK)
-    ax.set_axisbelow(True)
-    if grid:
-        ax.grid(axis=grid, color=GRID, lw=0.8)
-
-
-def bars(ax: Axes, names: list[str], values: list[float], colors: list[str], fmt: Callable[[float], str]) -> None:
-    """Horizontal bars, first name on top, with the value written at the end of each bar."""
-    ax.barh(names, values, color=colors, height=0.62)
-    for i, v in enumerate(values):
-        ax.text(v + max(values) * 0.015, i, fmt(v), va="center", fontsize=7.6, color=INK)
-    ax.invert_yaxis()
-    ax.set_xlim(0, max(values) * 1.16)
-    ax.set_xticks([])
-
-
 def pct(x: float) -> str:
     """A share as a whole percentage."""
     return f"{100 * x:.0f}%"
 
 
-def leak(n: Table) -> Figure:
-    """PR-AUC with and without the March data that contained the outcome."""
-    rows = sorted(n["stats"]["Leak-free vs leaky (test)"]["rows"], key=lambda r: r["leaky PR-AUC"])
-    fig, ax = plt.subplots(figsize=(6.6, 2.75))
-    for i, r in enumerate(rows):
-        a, b = r["leak-free PR-AUC"], r["leaky PR-AUC"]
-        ax.plot([a, b], [i, i], color=GREY, lw=2, zorder=1)
-        ax.scatter(a, i, s=42, color=BLUE, zorder=2, label="without the leak (used in this report)" if i == 0 else None)
-        ax.scatter(b, i, s=42, color=ORANGE, zorder=2, label="with the leak" if i == 0 else None)
-        ax.text(b + 0.008, i, f"+{b - a:.2f}", va="center", fontsize=7.6, color=MUTED)
-    ax.set_yticks(range(len(rows)), [short(r["method"]) for r in rows])
-    ax.set_xlim(0.1, 0.55)
-    ax.set_xlabel("test PR-AUC", fontsize=7.8, color=MUTED)
-    style(ax, "The leak made every method look better than it is")
-    ax.legend(fontsize=7.6, frameon=False, loc="lower right")
+def style(ax: Axes, title: str, grid: str | None = "x") -> None:
+    """Title at the left, no frame, and light grid lines along one axis."""
+    ax.set_title(title, loc="left", fontsize=8.6, fontweight="bold", color=INK, pad=7)
+    ax.spines[:].set_visible(False)
+    ax.tick_params(length=0, labelsize=7.6, labelcolor=INK)
+    ax.set_axisbelow(True)
+    if grid:
+        ax.grid(axis=grid, color=GRID, lw=0.8)
+
+
+def label(ax: Axes, x: str = "", y: str = "") -> None:
+    """Axis titles in muted small type."""
+    ax.set_xlabel(x, fontsize=7.6, color=MUTED)
+    ax.set_ylabel(y, fontsize=7.6, color=MUTED)
+
+
+def settings(n: Numbers) -> Figure:
+    """Stability of every setting of the six methods tuned by the stability rule."""
+    panels = [
+        ("search_mad", "Robust z-score: combine by", lambda r: r["agg"].replace("top3", "top 3")),
+        ("search_knn", "kNN distance: k", lambda r: str(r["n_neighbors"])),
+        ("search_lof", "LOF: k", lambda r: str(r["n_neighbors"])),
+        ("search_if", "Isolation Forest: trees / users", lambda r: f"{r['n_estimators']}\n{r['max_samples']}"),
+        ("search_svm", "One-Class SVM: γ (× default)", lambda r: f"{r['gamma_scale']:g}"),
+        ("search_svdd", "Deep SVDD: objective / size", lambda r: f"{r['objective'].split('-')[0]}\n{r['rep_dim']}"),
+    ]
+    fig, axes = plt.subplots(2, 3, figsize=(7, 3.7), sharey=True)
+    for ax, (table, title, name) in zip(axes.flat, panels, strict=True):
+        t = n["tables"][table]
+        v = [r["stability"] for r in t]
+        ax.bar(range(len(t)), v, color=[ORANGE if r["chosen"] else GREY for r in t], width=0.7)
+        ax.axhline(max(v) - 0.05, color=MUTED, lw=0.9, ls=":")
+        i = next(i for i, r in enumerate(t) if r["chosen"])
+        ax.text(i, v[i] + 0.02, f"{v[i]:.2f}", ha="center", fontsize=7.4, color=INK)
+        ax.set_xticks(range(len(t)), [name(r) for r in t])
+        ax.set_ylim(0, 1.08)
+        style(ax, title, "y")
+        ax.tick_params(axis="x", labelsize=6.8)
+    for ax in axes[:, 0]:
+        label(ax, y="stability")
     return fig
 
 
-def signal(n: Table) -> Figure:
-    """Where the churn signal sits: single features and feature groups."""
-    group = {"last_auto_renew": "payment", "n_transactions": "payment", "last_plan_days": "payment"}
-    group |= {"n_payment_methods": "payment", "age_missing": "profile", "days_active": "listening"}
-    group |= {"max_daily_plays": "listening", "skip_ratio": "listening"}
-    label = {
-        "last_auto_renew": "auto-renewal",
-        "n_transactions": "number of transactions",
-        "last_plan_days": "length of last plan",
-        "age_missing": "age not given",
-        "n_payment_methods": "payment methods",
-        "days_active": "active days",
-        "max_daily_plays": "most songs in a day",
-        "skip_ratio": "skip ratio",
-    }
-    color = {"payment": ORANGE, "listening": BLUE, "profile": GREY}
-    auc = by_name(n["stats"]["Single-feature ROC-AUC (train)"])
-    names = sorted(label, key=lambda k: -auc[k]["single-feature ROC-AUC"])
-    fig, (left, right) = plt.subplots(1, 2, figsize=(6.9, 2.4), width_ratios=(1.05, 1))
-    for i, k in enumerate(names):
-        v = auc[k]["single-feature ROC-AUC"]
-        left.barh(i, v - 0.5, left=0.5, color=color[group[k]], height=0.62)
-        left.text(v + 0.006, i, f"{v:.2f}", va="center", fontsize=7.6, color=INK)
-    left.set_yticks(range(len(names)), [label[k] for k in names])
-    left.invert_yaxis()
-    left.set_xlim(0.5, 0.84)
-    left.set_xticks([])
-    left.axvline(0.5, color=MUTED, lw=1)
-    style(left, "One feature: ROC-AUC (0.5 = chance)", None)
-    handles = [plt.Rectangle((0, 0), 1, 1, color=c) for c in color.values()]
-    left.legend(handles, list(color), fontsize=7.4, frameon=False, loc="lower right")
-    table = by_name(n["stats"]["Feature-group ablation (IF defaults, validation)"])
-    groups = ["payment", "all features", "profile", "listening + profile", "listening"]
-    shade = [ORANGE, INK, GREY, GREY, BLUE]
-    bars(right, groups, [table[g]["val PR-AUC"] for g in groups], shade, lambda v: f"{v:.3f}")
-    base = n["scalar"]["test_churners"] / n["scalar"]["test_users"]
-    right.axvline(base, color=MUTED, lw=1, ls="--")
-    style(right, "Feature groups: PR-AUC", None)
+def removal(n: Numbers) -> Figure:
+    """Four clustering indices while the top users of each method are removed."""
+    colors = {"LOF": BLUE, "Random removal": INK}
+    fig, axes = plt.subplots(1, 4, figsize=(7.1, 2.35))
+    titles = {"Silhouette": "↑", "Davies-Bouldin": "↓", "Calinski-Harabasz": "↑", "Dunn": "↑"}
+    methods = list(dict.fromkeys(r["method"] for r in n["tables"]["removal"]))
+    for ax, (index, arrow) in zip(axes, titles.items(), strict=True):
+        scale = 1000 if index == "Calinski-Harabasz" else 1
+        for m in sorted(methods, key=lambda m: m in colors):
+            t = [r for r in n["tables"]["removal"] if r["method"] == m]
+            ax.plot(
+                [100 * r["removed"] for r in t],
+                [r[index] / scale for r in t],
+                color=colors.get(m, GREY),
+                lw=2.2 if m == "LOF" else 1.1,
+                ls="--" if m == "Random removal" else "-",
+                label={"LOF": "LOF", "Random removal": "random users"}.get(m),
+            )
+        ax.set_xticks([0, 5, 10])
+        style(ax, f"{index} {arrow}", "y")
+        ax.title.set_fontsize(7.8)
+        label(ax, "users removed (%)", "in thousands" if scale > 1 else "")
+    axes[0].plot([], [], color=GREY, label="the other nine methods")
+    handles = axes[0].get_legend_handles_labels()
+    fig.legend(*handles, loc="lower center", ncols=3, fontsize=7.6, frameon=False, bbox_to_anchor=(0.5, -0.08))
     return fig
 
 
-def lof_result(n: Table) -> Figure:
-    """What LOF catches of each injected kind, against the other eight methods."""
-    caught = by_name(n["stats"]["Injected: caught"])
-    kinds = ["heavy skipper", "bot", "data error", "payment irregular", "super-fan"]
-    fig, ax = plt.subplots(figsize=(6.6, 1.95))
-    for i, k in enumerate(kinds):
-        others = [r[k] for m, r in caught.items() if m != "LOF"]
-        ax.scatter(others, [i] * len(others), s=30, color=GREY, label="the other eight methods" if i == 0 else None)
-        ax.scatter(caught["LOF"][k], i, s=60, color=BLUE, edgecolor="white", zorder=3, label="LOF" if i == 0 else None)
-        ax.text(1.03, i, pct(caught["LOF"][k]), va="center", fontsize=7.8, color=INK)
-    ax.set_yticks(range(len(kinds)), kinds)
-    ax.invert_yaxis()
-    ax.set_xlim(0.08, 1.1)
-    ax.set_xticks([0.2, 0.4, 0.6, 0.8, 1.0], ["20%", "40%", "60%", "80%", "100%"])
-    style(ax, "Share of synthetic anomalies caught at the top-5% threshold")
-    ax.legend(fontsize=7.6, frameon=False, loc="upper center", bbox_to_anchor=(0.45, -0.12), ncols=2)
+def oc_curves(n: Numbers) -> Figure:
+    """Operating-characteristic curves: share of planted anomalies missed against their strength."""
+    colors = {"LOF": BLUE, "GMM": ORANGE, "Isolation Forest": INK}
+    levels = ["0.1", "0.25", "0.5", "0.75", "1.0"]
+    x = [0, *(100 * float(v) for v in levels)]
+    kinds = ["bot", "heavy skipper", "payment irregular", "data error", "super-fan"]
+    fig, axes = plt.subplots(2, 3, figsize=(7, 3.9), sharex=True, sharey=True)
+    overall = n["tables"]["oc"]
+    panels = [("all kinds", overall)]
+    panels += [(k, [r | {"row": r["method"]} for r in n["tables"]["oc_kind"] if r["kind"] == k]) for k in kinds]
+    for ax, (title, table) in zip(axes.flat, panels, strict=True):
+        for r in sorted(table, key=lambda r: r["row"] in colors):
+            c = colors.get(r["row"])
+            y = [0.95, *(1 - r[v] for v in levels)]
+            ax.plot(
+                x, y, color=c or GREY, lw=2 if c else 1, marker="o", ms=3 if c else 0, label=r["row"] if c else None
+            )
+        ax.set_xticks([0, 25, 50, 75, 100])
+        ax.set_yticks([0, 0.5, 1], ["0%", "50%", "100%"])
+        style(ax, title, "y")
+    for ax in axes[1]:
+        label(ax, "strength of the anomaly (%)")
+    for ax in axes[:, 0]:
+        label(ax, y="missed (β)")
+    axes[0, 0].plot([], [], color=GREY, label="the other seven methods")
+    handles = axes[0, 0].get_legend_handles_labels()
+    fig.legend(*handles, loc="lower center", ncols=4, fontsize=7.6, frameon=False, bbox_to_anchor=(0.5, -0.05))
     return fig
 
 
-def seeds(n: Table) -> Figure:
-    """Range of three single fits per method, in both runs."""
-    now = by_name(n["stats"]["Seed stability (validation)"])
-    again = by_name(n["repeat"]["Seed stability (validation)"])
-    low, high = "('val PR-AUC', 'min')", "('val PR-AUC', 'max')"
-    order = sorted(now, key=lambda m: now[m][high] - now[m][low], reverse=True)
-    fig, ax = plt.subplots(figsize=(6.6, 2.35))
-    for table, color, dy, name in ((now, BLUE, -0.16, "final run"), (again, ORANGE, 0.16, "repeat run")):
-        for i, m in enumerate(order):
-            ax.plot([table[m][low], table[m][high]], [i + dy] * 2, color=color, lw=5, solid_capstyle="round")
-        ax.plot([], [], color=color, lw=5, label=name)
-    ax.set_yticks(range(len(order)), [short(m) for m in order])
-    ax.invert_yaxis()
-    ax.set_xlabel("validation PR-AUC", fontsize=7.8, color=MUTED)
-    style(ax, "The same settings, three random seeds: from worst to best fit")
-    ax.legend(fontsize=7.6, frameon=False, loc="lower right")
+def decision(n: Numbers) -> Figure:
+    """Rank of every method on the three label-free tests, sorted by the mean rank."""
+    t = n["tables"]["decision"]
+    cols = ["rank: removal", "rank: power", "rank: stability", "mean rank"]
+    names = [
+        "Removal\n(clusters get cleaner)",
+        "Power\n(planted anomalies)",
+        "Stability\n(other training data)",
+        "Mean rank",
+    ]
+    fig, ax = plt.subplots(figsize=(6.4, 3.1))
+    for i, r in enumerate(t):
+        for j, c in enumerate(cols):
+            share = (10 - r[c]) / 9
+            rgb = tuple(1 - (1 - v) * share * 0.92 for v in matplotlib.colors.to_rgb("#1f4e79"))
+            ax.add_patch(plt.Rectangle((j + (0.12 if j == 3 else 0), i), 0.97, 0.92, color=rgb, lw=0))
+            text = f"{r[c]:.1f}" if j == 3 else f"{r[c]:.0f}"
+            ink = "white" if share > 0.6 else INK
+            ax.text(j + 0.48 + (0.12 if j == 3 else 0), i + 0.47, text, ha="center", va="center", fontsize=8, color=ink)
+    ax.set_xlim(0, 4.15)
+    ax.set_ylim(len(t), -0.05)
+    ax.set_xticks([0.48, 1.48, 2.48, 3.6], names)
+    ax.xaxis.tick_top()
+    ax.set_yticks([i + 0.46 for i in range(len(t))], [short(r["row"]) for r in t])
+    ax.spines[:].set_visible(False)
+    ax.tick_params(length=0, labelsize=7.8, labelcolor=INK)
+    ax.get_yticklabels()[0].set_fontweight("bold")
     return fig
 
 
-def ranking(n: Table) -> Figure:
-    """Test PR-AUC with bootstrap intervals, next to the one-line rule and chance."""
-    rows = sorted(n["stats"]["Bootstrap 95% intervals (test)"]["rows"], key=lambda r: r["PR-AUC"])
-    fig, ax = plt.subplots(figsize=(6.6, 2.85))
-    for i, r in enumerate(rows):
-        color = BLUE if r["method"] == "PCA (SPE)" else GREY
-        ax.plot([r["PR-AUC 2.5%"], r["PR-AUC 97.5%"]], [i, i], color=color, lw=6, solid_capstyle="round", alpha=0.55)
-        ax.scatter(r["PR-AUC"], i, s=36, color=BLUE if color == BLUE else MUTED, zorder=3)
-        ax.text(r["PR-AUC 97.5%"] + 0.005, i, f"{r['PR-AUC']:.3f}", va="center", fontsize=7.6, color=INK)
-    rule = n["stats"]["Reference rule (test)"]["rows"][0]["PR-AUC"]
-    base = n["scalar"]["test_churners"] / n["scalar"]["test_users"]
-    for x, text, color in ((rule, "one-line rule:\nauto-renewal off", ORANGE), (base, "chance", MUTED)):
-        ax.axvline(x, color=color, lw=1.4, ls="--", zorder=0)
-        ax.text(x + 0.003, 0.0 if color == ORANGE else 8.0, text, fontsize=7.6, color=INK, va="center")
-    ax.set_yticks(range(len(rows)), [short(r["method"]) for r in rows])
-    ax.set_xlim(0.08, 0.335)
-    ax.set_xlabel("test PR-AUC with 95% bootstrap interval", fontsize=7.8, color=MUTED)
-    style(ax, "PCA leads the detectors, yet trails a one-line rule")
-    return fig
-
-
-def spe_sources(n: Table) -> Figure:
-    """What the PCA error of flagged users is made of."""
-    spe = by_name(n["eda"]["spe"])
-    parts = {
-        "skipping behaviour": ["completion_ratio", "secs_per_play", "skip_ratio"],
-        "plan length, free transactions": ["last_plan_days", "n_free_txn"],
-        "city, registration channel": ["city", "registered_via"],
-    }
-    fig, ax = plt.subplots(figsize=(6.6, 1.65))
-    for cols, color, dy, name in (("flagged", BLUE, -0.19, "top 1% by PCA"), ("others", GREY, 0.19, "everyone else")):
-        for i, keys in enumerate(parts.values()):
-            v = sum(spe[k][f"share of SPE ({cols})"] for k in keys)
-            ax.barh(i + dy, v, height=0.34, color=color, label=name if i == 0 else None)
-            ax.text(v + 0.008, i + dy, pct(v), va="center", fontsize=7.6, color=INK)
-    ax.set_yticks(range(len(parts)), list(parts))
-    ax.invert_yaxis()
+def stability(n: Numbers) -> Figure:
+    """Overlap of the flagged users when a method is trained on two different halves."""
+    t = sorted(n["tables"]["stability"], key=lambda r: r["stability"])
+    fig, ax = plt.subplots(figsize=(3.4, 2.7))
+    ax.barh(
+        [short(r["row"]) for r in t],
+        [r["stability"] for r in t],
+        height=0.62,
+        color=[BLUE if r["row"] == "LOF" else GREY for r in t],
+    )
+    for i, r in enumerate(t):
+        ax.text(r["stability"] + 0.015, i, f"{r['stability']:.2f}", va="center", fontsize=7.4, color=INK)
+    ax.axvline(0.05 / 1.95, color=MUTED, ls="--", lw=1)
+    ax.set_xlim(0, 1.12)
     ax.set_xticks([])
-    ax.set_xlim(0, 0.62)
-    style(ax, "Share of the PCA error that comes from …", None)
-    ax.legend(fontsize=7.6, frameon=False, loc="center right", bbox_to_anchor=(1, 0.56))
+    style(ax, "Would other data flag the same users?", None)
     return fig
 
 
-def votes(n: Table) -> Figure:
-    """Churn rate by the number of methods that flag a user."""
-    rows = n["stats"]["Churn rate by number of methods flagging (top 5%)"]["rows"]
-    fig, ax = plt.subplots(figsize=(6.6, 2.5))
-    rate = [r["churn_rate"] for r in rows]
-    error = [[r["churn_rate"] - r["95% low"] for r in rows], [r["95% high"] - r["churn_rate"] for r in rows]]
-    ax.bar(range(len(rows)), rate, color=[BLUE] * 9 + [GREY], width=0.62)
-    ax.errorbar(range(len(rows)), rate, yerr=error, fmt="none", ecolor=INK, elinewidth=0.9, capsize=2.5)
-    for i, r in enumerate(rows):
-        ax.text(i, r["95% high"] + 0.015, pct(r["churn_rate"]), ha="center", fontsize=7.8, color=INK)
-    ax.set_xticks(range(len(rows)), [f"{r['flagged by']}\n{r['users']:,.0f}" for r in rows])
-    ax.text(-0.75, -0.055, "methods\nusers", ha="right", va="top", fontsize=7.4, color=MUTED)
+def agreement(n: Numbers) -> Figure:
+    """How many methods flag a test user (those flagged by at least one)."""
+    t = [r for r in n["tables"]["votes"]]
+    count = [r["count"] for r in t][1:]
+    fig, ax = plt.subplots(figsize=(3.4, 2.7))
+    ax.bar(range(1, 11), count, color=GREY, width=0.66)
+    for i, c in enumerate(count, 1):
+        ax.text(i, c + 40, f"{c:,}", ha="center", fontsize=7, color=INK)
+    ax.set_xticks(range(1, 11))
     ax.set_yticks([])
-    ax.set_ylim(0, 0.72)
-    style(ax, "Churn rate by the number of methods that flag a user (95% intervals)", None)
+    label(ax, "number of methods that flag the user")
+    style(ax, "Test users by number of votes", None)
     return fig
 
 
-def kinds(n: Table) -> Figure:
-    """Churn per kind of anomaly, and the two populations inside the extreme listeners."""
-    profile = by_name(n["stats"]["Finer cluster profile"])
-    churn, users = profile["churn rate"], profile["users"]
-    heavy = by_name(n["stats"]["Sign kinds (flagged)"])["heavy day (> 20 h)"]
-    rest = churn["cluster 1"] * users["cluster 1"] - heavy["churn rate"] * heavy["flagged users"]
-    rest /= users["cluster 1"] - heavy["flagged users"]
-    fig, (left, right) = plt.subplots(1, 2, figsize=(6.6, 1.9), width_ratios=(1.25, 1))
-    names = ["contract anomalies", "barely active users", "extreme listeners", "one-day skippers", "not flagged"]
-    values = [churn[c] for c in ("cluster 0", "cluster 2", "cluster 1", "cluster 3", "not flagged")]
-    bars(left, names, values, [BLUE, BLUE, ORANGE, BLUE, GREY], pct)
-    style(left, "Churn rate by kind of anomaly", None)
-    bars(right, ["a day above 20 h", "the others"], [heavy["churn rate"], rest], [ORANGE, ORANGE], pct)
-    right.margins(y=0.6)
-    style(right, "Inside the extreme listeners", None)
+def signs(n: Numbers) -> Figure:
+    """Share of users with each readable sign: flagged against others, and per kind of anomaly."""
+    t = rows(n, "lift_fine")
+    keep = {
+        "heavy day (> 20 h)": "a day above 20 h",
+        "corrupt day (> 24 h logged)": "a day above 24 h",
+        "looping (unique-song ratio < 0.3)": "replays few songs",
+        "heavy skipper (skip ratio > 0.5)": "skips most songs",
+        "very low activity (< 10 min a day)": "under 10 min a day",
+        "long last plan (> 30 days)": "plan over 30 days",
+        ">= 3 payment methods": "3 or more payment methods",
+        "free transaction": "a free transaction",
+        "auto-renew off": "auto-renewal off",
+    }
+    cols = [f"cluster {i}" for i in range(4)] + ["not flagged"]
+    fig, ax = plt.subplots(figsize=(6.6, 2.75))
+    for i, k in enumerate(keep):
+        for j, c in enumerate(cols):
+            v = t[k][c]
+            color = BLUE if j < 4 else MUTED
+            ax.scatter(j, i, s=430 * v + 2, color=color, alpha=0.85 if j < 4 else 0.6, lw=0)
+            ax.text(j + 0.2, i, "<1%" if 0 < v < 0.005 else pct(v), va="center", fontsize=7.2, color=INK)
+    ax.set_xticks(range(5), [k.replace(" ", "\n", 1) for k in [*KINDS, "Not flagged"]])
+    ax.xaxis.tick_top()
+    ax.set_yticks(range(len(keep)), list(keep.values()))
+    ax.set_xlim(-0.4, 4.6)
+    ax.set_ylim(len(keep) - 0.4, -0.7)
+    ax.spines[:].set_visible(False)
+    ax.tick_params(length=0, labelsize=7.6, labelcolor=INK)
+    ax.axhline(4.5, color=GRID, lw=1.2)
     return fig
 
 
-def yardsticks(n: Table) -> Figure:
-    """Churn against synthetic anomalies: two yardsticks, two rankings."""
-    pr = {r["row"]: r["PR-AUC"] for r in n["main"]["rows"]}
-    injected = {m: r["mean"] for m, r in by_name(n["stats"]["Injected: ROC-AUC"]).items()}
-    mark = {"LOF": ORANGE, "Isolation Forest": ORANGE, "Autoencoder": ORANGE, "PCA (SPE)": BLUE}
-    fig, ax = plt.subplots(figsize=(6.6, 2.9))
-    for m, x in pr.items():
-        ax.scatter(x, injected[m], s=58, color=mark.get(m, GREY), zorder=3)
-        ax.text(x + 0.0025, injected[m] + 0.0035, short(m), fontsize=7.8, color=INK)
-    ax.set_xlim(0.14, 0.29)
-    ax.set_ylim(0.893, 1.004)
-    ax.set_xlabel("churn: test PR-AUC", fontsize=7.8, color=MUTED)
-    ax.set_ylabel("synthetic anomalies: mean ROC-AUC", fontsize=7.8, color=MUTED)
-    style(ax, "Good at churn is not the same as good at anomalies", "both")
+def two_questions(n: Numbers) -> Figure:
+    """Churn PR-AUC with intervals (left) and the rank on both questions (right)."""
+    boot = sorted(n["tables"]["boot"], key=lambda r: r["PR-AUC"])
+    mark = {"LOF": BLUE, "PCA (SPE + T²)": ORANGE}
+    fig, (a, b) = plt.subplots(1, 2, figsize=(7, 2.9), width_ratios=(1.25, 1))
+    for i, r in enumerate(boot):
+        c = mark.get(r["row"], GREY)
+        a.plot([r["PR-AUC 2.5%"], r["PR-AUC 97.5%"]], [i, i], color=c, lw=6, alpha=0.5, solid_capstyle="round")
+        a.scatter(r["PR-AUC"], i, s=30, color=c if c != GREY else MUTED, zorder=3)
+        side = -1 if i == len(boot) - 1 else 1  # the best one is labelled on its left, clear of the rule's line
+        x = r["PR-AUC 2.5%"] - 0.006 if side < 0 else r["PR-AUC 97.5%"] + 0.006
+        a.text(x, i, f"{r['PR-AUC']:.3f}", va="center", ha="right" if side < 0 else "left", fontsize=7.4, color=INK)
+    base = n["scalar"]["test_churners"] / n["scalar"]["test_users"]
+    rule = n["tables"]["rule"][0]["PR-AUC"]
+    a.axvline(base, color=MUTED, ls="--", lw=1)
+    a.text(base + 0.003, 9.4, "chance", fontsize=7.2, color=MUTED)
+    a.axvline(rule, color=INK, ls="--", lw=1)
+    a.text(rule - 0.003, 0.2, "rule: auto-\nrenewal off", fontsize=7.2, color=INK, ha="right")
+    a.set_yticks(range(10), [short(r["row"]) for r in boot])
+    a.set_xlim(0.08, 0.31)
+    a.set_ylim(-0.6, 9.9)
+    label(a, "PR-AUC on churn, 95% interval")
+    style(a, "Match with churn")
+    free = {r["row"]: i for i, r in enumerate(n["tables"]["decision"], 1)}
+    churn = {r["row"]: 10 - i for i, r in enumerate(boot)}
+    for m in free:
+        c = mark.get(m, GREY)
+        b.plot([0, 1], [free[m], churn[m]], color=c, lw=2.2 if m in mark else 1.1, marker="o", ms=4)
+        ink = INK if m in mark else MUTED
+        b.text(-0.05, free[m], short(m), ha="right", va="center", fontsize=7.2, color=ink)
+        b.text(1.05, churn[m], short(m), ha="left", va="center", fontsize=7.2, color=ink)
+    b.set_xlim(-0.75, 1.75)
+    b.set_ylim(10.5, 0.4)
+    b.set_xticks([0, 1], ["label-free\nranking", "churn\nranking"])
+    b.set_yticks([])
+    style(b, "Two questions, two rankings", None)
     return fig
 
 
-def scaling(n: Table) -> Figure:
-    """Test PR-AUC before and after the order of scaling and imputing was fixed."""
-    first, now = by_name(n["first"]["Main (test)"]), by_name(n["main"])
-    order = sorted(now, key=lambda m: now[m]["PR-AUC"] - first[m]["PR-AUC"])
-    diff = [now[m]["PR-AUC"] - first[m]["PR-AUC"] for m in order]
-    fig, ax = plt.subplots(figsize=(6.6, 2.35))
-    ax.barh([short(m) for m in order], diff, color=[ORANGE if d < 0 else BLUE for d in diff], height=0.62)
-    for i, d in enumerate(diff):
-        side = -1 if d < 0 else 1
-        text = f"{d:+.3f}".replace("-", "−") if abs(d) >= 0.0005 else "0.000"
-        ax.text(d + side * 0.0008, i, text, va="center", ha="right" if d < 0 else "left", fontsize=7.6, color=INK)
-    ax.axvline(0, color=MUTED, lw=1)
-    ax.invert_yaxis()
-    ax.set_xlim(-0.056, 0.034)
-    ax.set_xticks([])
-    style(ax, "Change in test PR-AUC after the scaling mistake was fixed", None)
+def churn_groups(n: Numbers) -> Figure:
+    """Churn rate by number of votes, by kind of anomaly, and by selected signs."""
+    fig, axes = plt.subplots(1, 3, figsize=(7.1, 2.55), width_ratios=(1.25, 1, 1))
+    votes = n["tables"]["by_votes"]
+    axes[0].bar(range(11), [r["churn_rate"] for r in votes], color=GREY, width=0.68)
+    low = [r["churn_rate"] - r["95% low"] for r in votes]
+    high = [r["95% high"] - r["churn_rate"] for r in votes]
+    axes[0].errorbar(
+        range(11), [r["churn_rate"] for r in votes], yerr=[low, high], fmt="none", ecolor=INK, elinewidth=0.8, capsize=2
+    )
+    axes[0].set_xticks(range(11))
+    label(axes[0], "methods that flag the user")
+    kind = rows(n, "churn_kind")
+    names = [*KINDS, "Not flagged"]
+    v = [kind[k]["churn rate"] for k in ("group 0", "group 1", "group 2", "group 3", "not flagged")]
+    sign = rows(n, "churn_sign")
+    pick = {
+        "long last plan (> 30 days)": "plan over 30 days",
+        "auto-renew off": "auto-renewal off",
+        "heavy day (> 20 h)": "a day above 20 h",
+    }
+    pick |= {"corrupt day (> 24 h logged)": "a day above 24 h"}
+    for ax, labels, values, colors in (
+        (axes[1], names, v, [GREY] * 4 + [MUTED]),
+        (axes[2], list(pick.values()), [sign[k]["churn rate"] for k in pick], [ORANGE, ORANGE, BLUE, BLUE]),
+    ):
+        ax.barh(range(len(values)), values, color=colors, height=0.62)
+        for i, x in enumerate(values):
+            ax.text(x + 0.015 * max(values), i, pct(x), va="center", fontsize=7.4, color=INK)
+        ax.set_yticks(range(len(values)), labels)
+        ax.invert_yaxis()
+        ax.set_xticks([])
+        ax.set_xlim(0, max(values) * 1.2)
+    axes[0].set_yticks([0, 0.2, 0.4], ["0%", "20%", "40%"])
+    style(axes[0], "Churn by votes", "y")
+    style(axes[1], "By kind", None)
+    style(axes[2], "Flagged users with …", None)
     return fig
 
 
-GRAPHS: dict[str, Callable[[Table], Figure]] = {
-    "report_leak": leak,
+def signal(n: Numbers) -> Figure:
+    """Where the churn signal sits: single features and feature groups."""
+    names = {
+        "last_auto_renew": ("auto-renewal", ORANGE),
+        "n_transactions": ("number of transactions", ORANGE),
+        "last_plan_days": ("length of last plan", ORANGE),
+        "days_active": ("active days", BLUE),
+        "max_daily_plays": ("most songs in a day", BLUE),
+        "skip_ratio": ("skip ratio", BLUE),
+    }
+    t, g = rows(n, "single"), rows(n, "groups")
+    fig, (a, b) = plt.subplots(1, 2, figsize=(6.6, 1.75))
+    for i, (k, (_, c)) in enumerate(names.items()):
+        v = t[k]["single-feature ROC-AUC"]
+        a.barh(i, v - 0.5, left=0.5, color=c, height=0.62)
+        a.text(v + 0.006, i, f"{v:.2f}", va="center", fontsize=7.4, color=INK)
+    a.set_yticks(range(len(names)), [v[0] for v in names.values()])
+    a.set_xlim(0.5, 0.84)
+    order = ["payment", "all features", "profile", "listening"]
+    for i, k in enumerate(order):
+        v = g[k]["ROC-AUC"]
+        b.barh(i, max(v - 0.5, 0.0015), left=0.5, color=[ORANGE, INK, GREY, BLUE][i], height=0.62)
+        b.text(max(v, 0.5) + 0.006, i, f"{v:.2f}", va="center", fontsize=7.4, color=INK)
+    b.set_yticks(range(4), order)
+    b.set_xlim(0.5, 0.84)
+    for ax, title in ((a, "One feature: ROC-AUC (0.5 = chance)"), (b, "Isolation Forest per group: ROC-AUC")):
+        ax.invert_yaxis()
+        ax.set_xticks([])
+        ax.axvline(0.5, color=MUTED, lw=1)
+        style(ax, title, None)
+    return fig
+
+
+def leak(n: Numbers) -> Figure:
+    """PR-AUC on churn with and without the March data that contained the outcome."""
+    t = sorted(n["tables"]["leaky"], key=lambda r: r["leaky PR-AUC"])
+    fig, ax = plt.subplots(figsize=(6.4, 2.6))
+    for i, r in enumerate(t):
+        x, y = r["leak-free PR-AUC"], r["leaky PR-AUC"]
+        ax.plot([x, y], [i, i], color=GREY, lw=2, zorder=1)
+        ax.scatter(x, i, s=38, color=BLUE, zorder=2, label="without the leak (this report)" if i == 0 else None)
+        ax.scatter(y, i, s=38, color=ORANGE, zorder=2, label="with the leak" if i == 0 else None)
+        ax.text(y + 0.009, i, f"+{y - x:.2f}", va="center", fontsize=7.4, color=MUTED)
+    ax.set_yticks(range(len(t)), [short(r["row"]) for r in t])
+    ax.set_xlim(0.1, 0.57)
+    label(ax, "PR-AUC on churn")
+    style(ax, "The leak would have flattered every method")
+    ax.legend(fontsize=7.6, frameon=False, loc="lower right")
+    return fig
+
+
+GRAPHS: dict[str, Callable[[Numbers], Figure]] = {
+    "report_settings": settings,
+    "report_removal": removal,
+    "report_oc": oc_curves,
+    "report_stability": stability,
+    "report_votes": agreement,
+    "report_decision": decision,
+    "report_signs": signs,
+    "report_two_questions": two_questions,
+    "report_churn_groups": churn_groups,
     "report_signal": signal,
-    "report_lof": lof_result,
-    "report_seeds": seeds,
-    "report_ranking": ranking,
-    "report_spe": spe_sources,
-    "report_votes": votes,
-    "report_kinds": kinds,
-    "report_yardsticks": yardsticks,
-    "report_scaling": scaling,
+    "report_leak": leak,
 }
 
 
+def maps(folder: Path) -> None:
+    """One picture of the "who is flagged" maps: the map panel of every method's notebook figure."""
+    panel = {  # file: (panel number, number of panels)
+        "m1_mad": (1, 3), "m1_knn": (2, 3), "m1_lof": (2, 3), "m2_iforest": (2, 3), "m2_gmm": (2, 3),
+        "m2_ocsvm": (2, 3), "m3_pca": (2, 3), "m3_autoencoder": (2, 3), "m4_deep_svdd": (3, 4),
+    }  # fmt: skip
+    names = [
+        "Robust z-score",
+        "kNN distance",
+        "LOF",
+        "Isolation Forest",
+        "GMM",
+        "One-Class SVM",
+        "PCA",
+        "Autoencoder",
+        "Deep SVDD",
+    ]
+    fig, axes = plt.subplots(3, 3, figsize=(7, 6.1))
+    for ax, name, (file, (i, k)) in zip(axes.flat, names, panel.items(), strict=True):
+        img = plt.imread(folder / f"{file}.png")[..., :3]
+        ax.imshow(plot_area(img, i, k), aspect="auto")
+        ax.set_title(name, fontsize=8.6, fontweight="bold", color=INK, pad=4)
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.spines[:].set_color(GRID)
+    fig.tight_layout(pad=0.3)
+    fig.savefig(folder / "report_maps.png", dpi=200)
+    plt.close(fig)
+
+
+def plot_area(img: np.ndarray, i: int, k: int) -> np.ndarray:
+    """The inside of the axes that hold the red dots of panel ``i`` of ``k``: bounded by the frame of the panel."""
+    h, w = img.shape[:2]
+    part = img[:, int(w * i / k) : int(w * (i + 1) / k)]
+    frame = np.abs(part - 0.8).max(axis=2) < 0.02  # the light grey frame and grid lines of the seaborn style
+    cols, lines = np.flatnonzero(frame.mean(axis=0) > 0.6), np.flatnonzero(frame.mean(axis=1) > 0.6)
+    return part[lines[0] : lines[-1] + 1, cols[0] : cols[-1] + 1]
+
+
 def main(folder: Path = ROOT / "figures") -> None:
-    """Write every graph as an SVG file (vector graphics, identical in every build)."""
+    """Write every graph as an SVG file (vector graphics, identical in every build) and the picture of the maps."""
     numbers = json.loads((ROOT / "report" / "numbers.json").read_text(encoding="utf-8"))
     plt.rcParams.update({"font.family": "DejaVu Sans", "svg.hashsalt": "kkbox", "svg.fonttype": "path"})
     for name, draw in GRAPHS.items():
         fig = draw(numbers)
-        fig.tight_layout(pad=0.4, w_pad=1.6)
-        fig.savefig(folder / f"{name}.svg", metadata={"Date": None})
+        fig.tight_layout(pad=0.4, w_pad=1.4, h_pad=1.2)
+        fig.savefig(folder / f"{name}.svg", metadata={"Date": None}, bbox_inches="tight", pad_inches=0.03)
         plt.close(fig)
+    maps(folder)
 
 
 if __name__ == "__main__":

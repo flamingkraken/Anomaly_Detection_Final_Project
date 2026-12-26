@@ -52,6 +52,11 @@ scored.
 imputer's indicator) and `has_txn` (constant) dropped; Deep SVDD stays the method outside the tutorial code (tutorials 8-10
 and the code of 9-11 checked: it does not appear).
 
+**Result (Kaggle run `a09b21f`, 26.12).** LOF wins (mean rank 2.3; kNN distance and GMM 4.0) and stays first when any one
+test is left out. Deep SVDD is powerful but unstable (stability 0.36). Four kinds: heavy listeners, barely active users,
+skippers, one-day visitors. On churn PCA is best (PR-AUC 0.249) and LOF eighth of ten (0.153): two different questions.
+The stages and findings below describe the earlier, churn-tuned version (run `fcc63a3`).
+
 ## Workflow for every stage
 1. New branch from an up-to-date `main` (`partN-...`).
 2. Code in `src/` with pytest tests on the synthetic sample; the notebook only calls it.

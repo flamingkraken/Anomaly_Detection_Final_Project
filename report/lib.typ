@@ -3,9 +3,10 @@
 #let N = json("numbers.json")
 #let S = N.scalar
 #let methods = (
-  mad: "Robust z-score (MAD)", lof: "LOF", db: "DBSCAN", iforest: "Isolation Forest", gmm: "GMM",
-  svm: "One-Class SVM", pca: "PCA (SPE)", ae: "Autoencoder", svdd: "Deep SVDD",
+  mad: "Robust z-score (MAD)", knn: "kNN distance", lof: "LOF", db: "DBSCAN", iforest: "Isolation Forest", gmm: "GMM",
+  svm: "One-Class SVM", pca: "PCA (SPE + T²)", ae: "Autoencoder", svdd: "Deep SVDD",
 )
+#let nice(name) = (("Robust z-score (MAD)": "Robust z-score", "PCA (SPE + T²)": [PCA (SPE + $T^2$)])).at(name, default: name)
 #let accent = rgb("#1f4e79")
 
 // ---- numbers -------------------------------------------------------------------------------------------------------
@@ -20,70 +21,35 @@
   out
 }
 
-// x with d decimals. A value that lies exactly on a rounding boundary may already have been rounded once in
-// part4_stats.md: with 3 decimals it is rounded as in the notebook (N.halves), otherwise it is marked with metadata and
-// the build script lists it for a manual check.
-#let f(x, d: 3) = {
+// x with d decimals (numbers.json holds full precision, so rounding happens once, here)
+#let f(x, d: 2) = {
   let r = calc.round(x, digits: d)
   let s = str(calc.abs(r))
   if d > 0 {
     if not s.contains(".") { s += "." }
     while s.split(".").at(1).len() < d { s += "0" }
   }
-  let scaled = calc.abs(x) * calc.pow(10, d)
-  let half = str(calc.abs(x))
-  if d == 3 and half in N.halves { s = N.halves.at(half) }
-  else if calc.abs(scaled - calc.floor(scaled) - 0.5) < 1e-7 { [#metadata(str(x) + " -> " + s)<ambiguous>] }
   if r < 0 { sym.minus }
   s
 }
 #let pc(x, d: 0) = [#f(100 * x, d: d)%]
 #let int(x) = thousands(x)
 
-// one row of a table (by the name in its first column), and one value of it
-#let row(tab, key) = {
-  let hit = tab.rows.find(r => r.values().at(0) == key)
-  assert(hit != none, message: "no row " + key)
-  hit
+// a table of the run, one row of it (by its name), and one value
+#let st(name) = N.tables.at(name)
+#let val(tab, key, col) = {
+  let hit = st(tab).find(r => r.values().at(0) == key)
+  assert(hit != none, message: tab + ": no row " + str(key))
+  hit.at(col)
 }
-#let val(tab, key, col) = row(tab, key).at(col)
-#let st(name) = N.stats.at(name)
-
-#let main(m, col) = val(N.main, methods.at(m), col)
-#let beh(m, col) = val(N.behaviour, methods.at(m), col)
-#let pr(m) = f(main(m, "PR-AUC"))
-#let roc(m) = f(main(m, "ROC-AUC"))
-#let p1(m) = f(main(m, "precision@1%"), d: 2)
-#let sil(m) = f(main(m, "silhouette (flagged vs normal)"), d: 2)
-#let secs(m) = { let t = main(m, "runtime_s"); if t < 10 { f(t, d: 1) } else { f(t, d: 0) } }
-#let bpr(m) = f(beh(m, "PR-AUC"))
-#let broc(m) = f(beh(m, "ROC-AUC"))
+#let chosen(tab) = st(tab).find(r => r.chosen)
+#let main(m, col) = val("main", methods.at(m), col)
+#let pr(m) = f(main(m, "PR-AUC"), d: 3)
+#let stab(m) = f(val("stability", methods.at(m), "stability"))
+#let power(m) = val("power", methods.at(m), "power")
+#let caught(m, kind) = val("power_by_kind", methods.at(m), kind)
+#let oc(m, s) = val("oc", methods.at(m), s)
 #let base = S.test_churners / S.test_users
-#let lift(m) = f(main(m, "PR-AUC") / base, d: 1)
-#let ci(m) = {
-  let r = row(st("Bootstrap 95% intervals (test)"), methods.at(m))
-  [#f(r.at("PR-AUC 2.5%"))–#f(r.at("PR-AUC 97.5%"))]
-}
-#let inj(m, kind) = f(val(st("Injected: ROC-AUC"), methods.at(m), kind), d: 2)
-#let caught(m, kind) = pc(val(st("Injected: caught"), methods.at(m), kind))
-
-// validation PR-AUC of one hyperparameter setting: grid("search_lof", (n_neighbors: 1600))
-#let setting(name, params) = {
-  let hits = st(name).rows.filter(r => params.pairs().all(((k, v)) => r.at(k) == v))
-  assert(hits.len() == 1, message: name + ": " + str(hits.len()) + " settings match")
-  hits.at(0)
-}
-#let grid-pr(name, ..params) = f(setting(name, params.named()).at("val PR-AUC"))
-#let grid-range(name) = {
-  let v = st(name).rows.map(r => r.at("val PR-AUC"))
-  [#f(calc.min(..v))–#f(calc.max(..v))]
-}
-
-// minimum–maximum of one column over the nine methods
-#let span(tab, col, d: 3) = {
-  let v = methods.values().map(m => val(tab, m, col))
-  [#f(calc.min(..v), d: d)–#f(calc.max(..v), d: d)]
-}
 
 // ---- tables and figures --------------------------------------------------------------------------------------------
 
@@ -121,6 +87,8 @@
   table.cell(fill: shade(share), align: center, text(fill: ink(share), f(x, d: d)))
 }
 
-#let takeaway(body) = block(
-  width: 100%, inset: (left: 9pt, y: 5pt, right: 6pt), stroke: (left: 2.5pt + accent), fill: rgb("#eef3f8"), body,
+// The one sentence of a section that a reader in a hurry should see.
+#let key(body) = block(
+  width: 100%, inset: (left: 9pt, y: 6pt, right: 6pt), stroke: (left: 2.5pt + accent), fill: rgb("#eef3f8"), body,
 )
+#let graph(name, width: 100%) = align(center, image("/figures/" + name + ".svg", width: width))
