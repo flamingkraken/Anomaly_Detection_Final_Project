@@ -53,7 +53,7 @@
 #block(inset: (x: 1.1em, y: 0.8em), fill: rgb("#f4f6f9"), width: 100%)[
   *Abstract.* Which subscribers of a music-streaming service behave unlike everyone else? Nobody has a list of them, so we search #int(S.users) KKBox users with ten
   unsupervised detectors and also _judge_ the detectors without labels. *(1)* Every setting follows a label-free rule, and three label-free tests choose the detector: do the
-  clusters get cleaner without the flagged users, are planted anomalies caught, and would other data flag the same people? *LOF wins*, and stays first when any one test is left out.
+  clusters get cleaner without the flagged users, are planted anomalies caught, and would other data flag the same people? *LOF wins*, and stays first when any one test is left out, though not with a very large neighbourhood.
   Deep SVDD, our additional method, is powerful but unstable. *(2)* The unusual users come in four readable kinds: heavy listeners, barely active users, skippers and
   one-day visitors. *(3)* Churn, our only outside yardstick, comes last. Unusual users do leave more often, #pc(votes(8)) of those flagged by eight methods against #pc(votes(0)) of those flagged by none, but the detector that matches churn best (PCA) is
   not the one that finds unusual users best. They are two different questions.
@@ -228,7 +228,7 @@ A user's score is the mean of the three largest $z_j$. Watching many features on
 
 *Local Outlier Factor (LOF)* @lof asks whether a user is lonelier than his or her neighbours are. With the reachability distance $"reach"_k (p, o) = max{k"-dist"(o), d(p, o)}$, the local reachability density $"lrd"_k (p)$ is the inverse of the mean reachability distance from $p$ to its $k$ nearest neighbours $N_k (p)$, and
 $ "LOF"_k (p) = 1 / abs(N_k (p)) sum_(o in N_k (p)) ("lrd"_k (o)) / ("lrd"_k (p)). $
-About 1 means "as dense as the neighbourhood"; well above 1 means a sparse spot beside a denser region. *Tuning:* small neighbourhoods are unstable. At $k$ = 10 the two halves agree on fewer than half of the flagged users (Jaccard #f(st("search_lof").at(0).stability)). The rule takes $k$ = #int(chosen("search_lof").n_neighbors), about 5% of the 30,000 fitted users and the largest value we tried.
+About 1 means "as dense as the neighbourhood"; well above 1 means a sparse spot beside a denser region. *Tuning:* small neighbourhoods are unstable. At $k$ = 10 the two halves agree on fewer than half of the flagged users (Jaccard #f(st("search_lof").at(0).stability)). The rule takes $k$ = #int(chosen("search_lof").n_neighbors), about 5% of the 30,000 fitted users and the largest value in our search; @sec-decision tests larger ones.
 *Result:* the map shows what makes LOF different. It leaves the small cloud of hardly active users alone, because they have many neighbours like themselves, and flags the users _between_ and _around_ the clouds.
 
 *DBSCAN* @dbscan grows clusters from _core_ points, which have at least MinPts neighbours within $epsilon$. Points within $epsilon$ of a core point are _border_ points; the rest is _noise_. We run it on 10 principal components (#pc(S.pca10_variance) of the variance), because distances lose contrast in many dimensions.
@@ -368,6 +368,20 @@ The z-score, PCA and LOF would flag almost the same people if they had been trai
 
 #key[*We choose LOF.* It is first on the removal test and third on the other two, with a mean rank of #f(best("lof"), d: 1) against #f(best("knn"), d: 1) for kNN distance and the GMM (@fig-decision). It also stays first when any one of the three tests is left out.]
 
+*How much does this depend on $k$?* The rule had picked the largest $k$ in our search, so after the final run we tested two larger values with the same seeds (@tab-lofk). Our choice stays 1,600, as fixed in advance.
+
+#let lofk = N.lof_check
+#tbl(
+  columns: (auto,) * 6, align: (left,) + (center,) * 5, label: <tab-lofk>,
+  caption: [A check made after the final run: LOF with larger neighbourhoods, and its place among the ten methods.],
+  head[$k$ (share of the fitted users)][Stability in the search][Planted anomalies caught][Silhouette gain over random][Mean rank][Place],
+  ..for r in lofk { ([#int(r.k) (#pc(r.k / 30000))], f(r.at("search stability"), d: 3), pc(r.power), f(r.at("gain Silhouette"), d: 3), f(r.at("mean rank"), d: 1), str(r.place)) },
+)
+
+Doubling $k$ changes little: LOF stays first. *At 6,400 it falls to place #lofk.at(2).place, and kNN distance would win.* LOF is then no longer local: it agrees with itself very well, but it catches far fewer planted anomalies and removing its users makes the clusters _worse_.
+And our own rule would have fallen for it. Had 6,400 been in the search, 1,600 would have missed the 0.05 tolerance by #f(lofk.at(2).at("search stability") - 0.05 - lofk.at(0).at("search stability"), d: 4), and the rule would have chosen 6,400.
+So LOF's win holds for neighbourhoods of about 5–11% of the data, not for any $k$; and *stability alone is a poor guide, because a detector can be stably wrong.*
+
 *More complex did not mean better.* The two neural networks come seventh and ninth. The autoencoder has average power and low stability; Deep SVDD would be a candidate if its verdicts did not change with the sample.
 
 *A warning about alarms.* Our true false-alarm rate is unknown, but an example shows the danger. Suppose 1% of all users were anomalous, LOF caught #pc(power("lof")) of them, its average on the planted ones, and it also flagged 5% of the ordinary users. Bayes' rule then gives a precision of only #pc(0.01 * power("lof") / (0.01 * power("lof") + 0.99 * 0.05)): about nine of ten alarms would be false.
@@ -479,7 +493,7 @@ A monitoring system must rescore many users. On the log-log axes of @fig-scale a
 
 == Answers to the three questions
 
-*1. Which detector can we trust?* *LOF.* It cleans the clusters most, catches planted anomalies well and gives stable verdicts. Its main weakness is subtle payment irregularities, where the GMM is better.
+*1. Which detector can we trust?* *LOF, with a neighbourhood of about 5–11% of the data.* It cleans the clusters most, catches planted anomalies well and gives stable verdicts. Its main weakness is subtle payment irregularities, where the GMM is better.
 
 *2. What kinds of unusual users are there?* Heavy listeners, barely active users, skippers and one-day visitors, with unusual contracts running through them. Among the heavy listeners there may be fans worth rewarding.
 
@@ -487,7 +501,7 @@ A monitoring system must rescore many users. On the log-log axes of @fig-scale a
 
 == What KKBox should do
 
-- *Run LOF, with the GMM beside it.* The GMM has the highest power and other blind spots (their top-5% lists overlap by only #f(val("overlap", "LOF", "GMM"))).
+- *Run LOF, with the GMM beside it,* and keep LOF's neighbourhood moderate. The GMM has the highest power and other blind spots (their top-5% lists overlap by only #f(val("overlap", "LOF", "GMM"))).
 - *Start with the users on whom many methods agree.* Most alarms on rare events are false, so the order matters.
 - *Send each kind to the right team.* Impossible days go to engineering. Days above 20 hours get a human check: fraud, or a fan for the loyalty programme. Skippers and one-day visitors get better recommendations and a better first day. Unusual contracts go to retention, ideally before a long plan ends.
 
@@ -508,20 +522,20 @@ A monitoring system must rescore many users. On the log-log axes of @fig-scale a
 
 - *First decide what question you are asking.* The easiest number to compute was not the one that answered ours.
 - *Ask when each value was known.* High scores raised the suspicion; only the dates proved it.
-- *Test at the edge.* Methods that look equal on extreme cases differ on subtle ones.
+- *Test at the edge.* Methods that look equal on extreme cases differ on subtle ones, and a setting at the end of its search range deserves a second look.
 
 == Limitations <sec-limits>
 
 - *There is no true list of anomalies.* The three tests are indirect evidence, and each has a bias (@sec-trust).
 - *We knew the earlier churn results* when we wrote the rules, on the same users. The rules are standard or shared by several methods, but they were not written blind.
-- *LOF's $k$ is the largest value we tried,* so a still larger one might be more stable.
+- *LOF's first place depends on where our search for $k$ ended.* With $k$ = 6,400 in the search, the stability rule would have chosen it and kNN distance would have won (@tab-lofk). A better rule would also check power on planted anomalies.
 - *A short window.* Listening is observed for a median of #f(S.observed_days, d: 0) days in one month; seasonal effects and slow changes are invisible.
 - *Subsamples.* kNN, LOF, DBSCAN, the GMM and the One-Class SVM are fitted on part of the training users.
 - *One distance.* We used the Euclidean distance throughout and did not test others.
 
 == Conclusion
 
-Unusual subscribers can be found, explained in plain words and checked, without a single label. A classic density method did this better than two neural networks. And the label that was easiest to use would have led us to a different detector, because it answers a different question.
+Unusual subscribers can be found, explained in plain words and checked, without a single label. A classic density method, with a sensible neighbourhood, did this better than two neural networks. And the label that was easiest to use would have led us to a different detector, because it answers a different question.
 *Without labels, the hard part is not finding anomalies. It is deciding whom to believe.*
 
 #heading(numbering: none)[References]
@@ -537,7 +551,7 @@ Unusual subscribers can be found, explained in plain words and checked, without 
 = Reproducibility
 
 The code is in the accompanying notebook, `anomaly_detection.ipynb`, and in the Python package `src/`, at #link("https://github.com/flamingkraken/Anomaly_Detection_Final_Project"). All results come from one run of the whole notebook on Kaggle (commit #raw(S.run), seed 42) on the
-original competition data. The rules were committed earlier the same day, before that run (`PLAN.md`, commit `77fff3e`). The figures are images of that run, some of them cropped, or are drawn from its result tables; the numbers in the text and tables are read by a script from its outputs. The exceptions are the churn-tuned PR-AUC quoted in @sec-churn (an earlier run, commit #raw(N.earlier.run)) and the churn rate of the discarded database sample.
+original competition data. The rules were committed earlier the same day, before that run (`PLAN.md`, commit `77fff3e`). The figures are images of that run, some of them cropped, or are drawn from its result tables; the numbers in the text and tables are read by a script from its outputs. The exceptions are the churn-tuned PR-AUC quoted in @sec-churn (an earlier run, commit #raw(N.earlier.run)), @tab-lofk (a later check, `kaggle/lof_check` in the repository) and the churn rate of the discarded database sample.
 In line with the competition rules, neither the data nor any user ID is included.
 
 *Random seeds.* The Isolation Forest, the GMM and both networks depend on the seed; their final models average three. The networks run on one thread in double precision, but can still differ slightly between processors.

@@ -9,6 +9,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from src import labelfree as L
+
 REPORT = Path(__file__).resolve().parents[1] / "report"
 spec = importlib.util.spec_from_file_location("update_numbers", REPORT / "update_numbers.py")
 un = importlib.util.module_from_spec(spec)
@@ -37,10 +39,11 @@ def tab(numbers):
 
 def test_update_keeps_the_earlier_block_and_refuses_errors(tmp_path):
     target = tmp_path / "target.json"
-    target.write_text(json.dumps({"earlier": {"run": "x"}}))
+    target.write_text(json.dumps({"earlier": {"run": "x"}, "lof_check": [1]}))
     (tmp_path / "numbers.json").write_text(json.dumps({"scalar": {"run": "y"}}))
     (tmp_path / "executed.ipynb").write_text(json.dumps({"cells": [{"outputs": []}]}))
-    assert un.update(tmp_path, target)["earlier"] == {"run": "x"}
+    new = un.update(tmp_path, target)
+    assert (new["earlier"], new["lof_check"], new["scalar"]) == ({"run": "x"}, [1], {"run": "y"})
     (tmp_path / "executed.ipynb").write_text(json.dumps({"cells": [{"outputs": [{"output_type": "error"}]}]}))
     with pytest.raises(ValueError, match="error"):
         un.update(tmp_path, target)
@@ -72,6 +75,24 @@ def test_the_decision(numbers, tab):
         assert ranks.drop(columns=c).mean(axis=1).sort_values().index[0] == "LOF"
         assert (ranks.drop(columns=c).mean(axis=1).drop("LOF") > ranks.drop(columns=c).mean(axis=1)["LOF"]).all()
     assert d.loc["kNN distance", "mean rank"] == d.loc["GMM", "mean rank"]
+
+
+def test_lof_with_larger_neighbourhoods(numbers, tab):
+    """The later check reproduces the final run, and its places follow from the same ranking."""
+    winners = []
+    for r in numbers["lof_check"]:
+        gain, power, stable = tab("gain"), tab("power")["power"].copy(), tab("stability")["stability"].copy()
+        new = [r[f"gain {c}"] for c in gain]
+        if r["k"] == 1600:
+            assert gain.loc["LOF"].tolist() == pytest.approx(new)
+            assert (power["LOF"], stable["LOF"]) == pytest.approx((r["power"], r["final stability"]))
+        gain.loc["LOF"], power["LOF"], stable["LOF"] = new, r["power"], r["final stability"]
+        d = L.rank_methods(gain, power, stable, tab("main")["runtime_s"])
+        assert d.index.get_loc("LOF") + 1 == r["place"] and d.loc["LOF", "mean rank"] == pytest.approx(r["mean rank"])
+        winners.append(d.index[0])
+    assert winners == ["LOF", "LOF", "kNN distance"]
+    search = [*tab("search_lof")["stability"], *(r["search stability"] for r in numbers["lof_check"][1:])]
+    assert L.first_within(search[:-1]) == 7 and L.first_within(search) == 9  # 6,400 would have been chosen
 
 
 def test_removal_test(tab):

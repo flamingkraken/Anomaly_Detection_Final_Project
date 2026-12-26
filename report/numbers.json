@@ -6158,5 +6158,52 @@
 "Autoencoder": 0.236269,
 "Deep SVDD": 0.176994
 }
+},
+"lof_check": [
+{
+"k": 1600,
+"search stability": 0.9146922189784007,
+"final stability": 0.9228598117354165,
+"power": 0.5378028169014084,
+"gain Silhouette": 0.011317895111816967,
+"gain Davies-Bouldin": 0.14162056708690063,
+"gain Calinski-Harabasz": 714.9670923190715,
+"gain Dunn": 0.28195983986613343,
+"overlap with k = 1600": 1.0,
+"seconds": 480.5168800354004,
+"mean rank": 2.3333333333333335,
+"place": 1,
+"winner": "LOF"
+},
+{
+"k": 3200,
+"search stability": 0.9091127581284235,
+"final stability": 0.899331302253727,
+"power": 0.5197183098591549,
+"gain Silhouette": 0.010168003278589688,
+"gain Davies-Bouldin": 0.17371528126325408,
+"gain Calinski-Harabasz": 76.91614625683178,
+"gain Dunn": 0.38975234823041377,
+"overlap with k = 1600": 0.6056179775280899,
+"seconds": 766.439356803894,
+"mean rank": 3.0,
+"place": 1,
+"winner": "LOF"
+},
+{
+"k": 6400,
+"search stability": 0.9659764986513616,
+"final stability": 0.9719601000398774,
+"power": 0.34332394366197183,
+"gain Silhouette": -0.06482886908302471,
+"gain Davies-Bouldin": -0.08970636982974267,
+"gain Calinski-Harabasz": -3756.93519974453,
+"gain Dunn": 0.23211039054213278,
+"overlap with k = 1600": 0.1409181636726547,
+"seconds": 1240.1375024318695,
+"mean rank": 7.0,
+"place": 9,
+"winner": "kNN distance"
 }
+]
 }
