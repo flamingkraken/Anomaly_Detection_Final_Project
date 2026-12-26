@@ -12,6 +12,46 @@ in the report.** About 10 groups will be picked at random for a 10-minute Zoom i
 Grading: understanding and correct application 30%, code quality 20%, visualisations and explanations 20%,
 depth of analysis and comparison 20%, clarity and academic writing 10%, bonus up to +5%.
 
+## Rebuild: unsupervised first, churn second (rules fixed on 26.12, before the run)
+
+**Why.** Churn is a weak proxy for "unusual": earlier versions tuned every method on validation churn, so the label decided
+settings, the ranking of the methods and, indirectly, who was flagged. The rebuilt project answers the main question
+without the label and looks at churn once, at the end. The structure follows the three kinds of quality measures of
+tutorial 9: **relative** (which setting), **internal** (which method, from the data alone), **external** (churn).
+
+**Disclosure.** We had already seen how the earlier versions scored on churn, on the same users. The rules below are
+textbook rules, or one shared rule, precisely so that this knowledge cannot steer them. No setting is changed after the run.
+
+**1. Relative: one label-free rule per method** (fitted on train; "validation" users are used without their label)
+
+| Method | Rule |
+|---|---|
+| GMM | lowest BIC |
+| DBSCAN | MinPts = 2 x dimensions (20 for 10 components), eps at the knee of the k-distance curve |
+| PCA | components for 90% of the variance; score = SPE + T2, each divided by its training median (both charts, as in process monitoring) |
+| Autoencoder | smallest bottleneck that explains at least 90% of the variance of held-out users (the best one if none does) |
+| z-score, kNN, LOF, Isolation Forest, One-Class SVM, Deep SVDD | **stability rule**: fit on two disjoint halves of train and compare the top 5% of the same held-out users (Jaccard, mean over repeated splits). Settings are listed from most local / cheapest to most global / most expensive; take the first within 0.05 of the best stability |
+
+The tolerance is there because stability alone rewards the smoothest setting. nu = 5% (One-Class SVM and Deep SVDD's soft
+boundary) is not tuned: it is the alarm rate.
+
+**2. Internal: three label-free tests on the test users**
+1. *Removal test* (lecture 9): remove the top 5% of a method, repeat K-means, and measure how much Silhouette,
+   Davies-Bouldin, Calinski-Harabasz and Dunn improve over removing 5% at random. Criterion: mean rank over the four.
+   Dunn uses the distance between cluster centres, because the minimum distance between two of 28,000 users is noise.
+2. *Detection power* (OC curves, lesson 5): synthetic anomalies of five kinds at five strengths, from subtle to
+   extreme; the share missed at a 5% false-alarm rate. Criterion: mean share caught over kinds and strengths.
+3. *Stability*: top-5% Jaccard between final models fitted on disjoint halves of train.
+
+**Winner:** lowest mean of the three ranks; a tie goes to the faster method. Agreement between methods is reported but not
+scored.
+
+**3. External: churn, once.** ROC-AUC, PR-AUC, confusion matrix, accuracy, precision, recall, F1. It changes nothing above.
+
+**Other changes.** kNN distance added (taught in lecture 9 and tutorial 9); the inputs `age_missing` (duplicate of the
+imputer's indicator) and `has_txn` (constant) dropped; Deep SVDD stays the method outside the tutorial code (tutorials 8-10
+and the code of 9-11 checked: it does not appear).
+
 ## Workflow for every stage
 1. New branch from an up-to-date `main` (`partN-...`).
 2. Code in `src/` with pytest tests on the synthetic sample; the notebook only calls it.

@@ -15,8 +15,11 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+WIDGET = "application/vnd.jupyter.widget-view+json"
 ROOT = Path(__file__).resolve().parents[1]
 NOTEBOOK = ROOT / "notebooks" / "anomaly_detection.ipynb"
+# What the README's install and test-data steps need (requirements.txt installs the project from pyproject.toml).
+EXTRA = ("README.md", "requirements.txt", "pyproject.toml", "scripts/download_data.py", "scripts/make_sample_data.py")
 USER_ID = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{43}=(?![A-Za-z0-9+/=])")  # KKBox user IDs are base64 SHA-256
 
 
@@ -32,7 +35,10 @@ def with_outputs(source: dict[str, Any], executed: dict[str, Any]) -> dict[str, 
     cells = []
     for c in source["cells"]:
         out, count = outputs.get(id(c), (None, None))
-        cells.append(c if out is None else c | {"outputs": out, "execution_count": count})
+        if out is not None:  # progress bars are live widgets: elsewhere they show only as "FloatProgress(...)"
+            out = [o for o in out if WIDGET not in o.get("data", {})]
+            c = c | {"outputs": out, "execution_count": count}
+        cells.append(c)
     for cell in cells:
         for out in cell.get("outputs", []):
             if out["output_type"] == "error":
@@ -40,7 +46,8 @@ def with_outputs(source: dict[str, Any], executed: dict[str, Any]) -> dict[str, 
             shown = {k: v for k, v in out.get("data", {}).items() if not k.startswith("image/")}
             if USER_ID.search(json.dumps([shown, out.get("text", "")])):
                 raise ValueError("an output shows a user ID")
-    return source | {"cells": cells, "metadata": executed["metadata"]}
+    metadata = {k: v for k, v in executed["metadata"].items() if k != "widgets"}
+    return source | {"cells": cells, "metadata": metadata}
 
 
 def main(run_dir: str, target: str) -> None:
@@ -51,7 +58,7 @@ def main(run_dir: str, target: str) -> None:
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
         z.write(ROOT / "report" / "report.pdf", "report.pdf")
         z.writestr("notebooks/anomaly_detection.ipynb", notebook)
-        for path in [*sorted((ROOT / "src").glob("*.py")), *(ROOT / f for f in ("README.md", "requirements.txt"))]:
+        for path in [*sorted((ROOT / "src").glob("*.py")), *(ROOT / f for f in EXTRA)]:
             z.write(path, str(path.relative_to(ROOT)))
         print("\n".join(z.namelist()))
 

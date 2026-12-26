@@ -9,6 +9,9 @@ data errors), and how well do these anomalies line up with churn?
 Data: [WSDM — KKBox's Churn Prediction Challenge](https://www.kaggle.com/c/kkbox-churn-prediction-challenge), v2 files.
 
 ## Repository layout
+The submitted ZIP holds the report (`report.pdf`), the executed notebook, `src/`, the two data scripts and the setup
+files. Everything else below is only in the [repository](https://github.com/flamingkraken/Anomaly_Detection_Final_Project).
+
 ```
 notebooks/anomaly_detection.ipynb   main notebook (all tasks, in report order)
 src/features.py                     DuckDB feature engineering: one row per user

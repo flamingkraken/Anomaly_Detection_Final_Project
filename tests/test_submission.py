@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import json
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -36,3 +38,21 @@ def test_changed_code_and_user_ids_are_refused():
         bs.with_outputs(notebook(code("x")), notebook(code("y", "")))
     with pytest.raises(ValueError, match="user ID"):
         bs.with_outputs(notebook(code("x")), notebook(code("x", "a " + "A" * 43 + "= b")))
+
+
+def test_progress_bars_are_removed():
+    bar = {"output_type": "display_data", "data": {bs.WIDGET: {}, "text/plain": "FloatProgress(value=0.0)"}}
+    ran = notebook(code("x", "shown"))
+    ran["cells"][0]["outputs"].insert(0, bar)
+    ran["metadata"] = {"widgets": {}, "kernelspec": {}}
+    out = bs.with_outputs(notebook(code("x")), ran)
+    assert [o["output_type"] for o in out["cells"][0]["outputs"]] == ["stream"]
+    assert out["metadata"] == {"kernelspec": {}}
+
+
+def test_zip_holds_what_the_install_needs(tmp_path):
+    source = json.loads(bs.NOTEBOOK.read_text(encoding="utf-8"))
+    (tmp_path / "executed.ipynb").write_text(json.dumps(source), encoding="utf-8")
+    bs.main(str(tmp_path), str(tmp_path / "out.zip"))
+    names = set(zipfile.ZipFile(tmp_path / "out.zip").namelist())
+    assert {"report.pdf", "notebooks/anomaly_detection.ipynb", "src/features.py", *bs.EXTRA} <= names

@@ -106,6 +106,25 @@ class RobustZScore(Detector):
         return np.sort(z, axis=1)[:, -k:].mean(axis=1)
 
 
+class KNNDistance(Detector):
+    """Mean distance to the k nearest training users: a user far from everybody is anomalous (no density correction)."""
+
+    name = "kNN distance"
+
+    def __init__(self, n_neighbors: int = 20, max_train: int | None = 30_000, random_state: int = 42) -> None:
+        self.n_neighbors = n_neighbors
+        self.max_train = max_train
+        self.random_state = random_state
+
+    def fit(self, X: np.ndarray) -> KNNDistance:
+        Xf = _subsample(X, self.max_train, self.random_state)
+        self.nn_ = NearestNeighbors(n_neighbors=min(self.n_neighbors, len(Xf)), n_jobs=-1).fit(Xf)
+        return self
+
+    def score(self, X: np.ndarray) -> np.ndarray:
+        return self.nn_.kneighbors(X, return_distance=True)[0].mean(axis=1)
+
+
 class LOF(Detector):
     """Local Outlier Factor (novelty mode): how much sparser a point's neighbourhood is than its neighbours' ones."""
 
