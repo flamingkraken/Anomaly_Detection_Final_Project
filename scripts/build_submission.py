@@ -27,7 +27,7 @@ def with_outputs(source: dict[str, Any], executed: dict[str, Any]) -> dict[str, 
     """``source`` with the outputs of ``executed``; raises if a code cell differs, failed or shows a user ID."""
     ran = [c for c in executed["cells"] if c["cell_type"] == "code"]
     code = [c for c in source["cells"] if c["cell_type"] == "code"]
-    if "part4_stats.md" in "".join(ran[-1]["source"]):  # the statistics cell that the Kaggle script appends
+    if "export.save(" in "".join(ran[-1]["source"]):  # the export cell that the Kaggle script appends
         ran = ran[:-1]
     if ["".join(c["source"]) for c in ran] != ["".join(c["source"]) for c in code]:
         raise ValueError("the code of the notebook is not the code that ran")

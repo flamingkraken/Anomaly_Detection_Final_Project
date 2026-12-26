@@ -134,3 +134,9 @@ def test_soft_boundary_rejects_bad_arguments():
         deep.DeepSVDD(objective="hard")
     with pytest.raises(ValueError, match="nu"):
         deep.DeepSVDD(nu=0)
+
+
+def test_reconstruction_error_is_the_autoencoder_score():
+    X = np.random.default_rng(0).normal(size=(200, 6))
+    net = deep.Autoencoder(bottleneck=2, hidden=(8,), epochs=3).fit(X)
+    np.testing.assert_allclose(((net.reconstruct(X) - X) ** 2).mean(axis=1), net.score(X))

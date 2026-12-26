@@ -1,0 +1,15 @@
+{
+  "id": "inbarkedem/kkbox-anomaly-unsupervised",
+  "title": "kkbox-anomaly-unsupervised",
+  "code_file": "run_unsupervised.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "false",
+  "enable_internet": "true",
+  "dataset_sources": [],
+  "competition_sources": [
+    "kkbox-churn-prediction-challenge"
+  ],
+  "kernel_sources": []
+}

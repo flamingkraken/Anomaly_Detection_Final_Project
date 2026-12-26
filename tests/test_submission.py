@@ -27,7 +27,7 @@ def notebook(*cells: dict) -> dict:
 def test_outputs_are_merged_and_the_statistics_cell_is_dropped():
     note = {"cell_type": "markdown", "source": "new text"}
     out = bs.with_outputs(
-        notebook(note, code("x")), notebook(code("x", "shown"), code('Path("part4_stats.md").write_text("")', ""))
+        notebook(note, code("x")), notebook(code("x", "shown"), code("export.save(path, tables, scalars)", ""))
     )
     assert [c["source"] for c in out["cells"]] == ["new text", "x"]
     assert out["cells"][1]["outputs"][0]["text"] == "shown"

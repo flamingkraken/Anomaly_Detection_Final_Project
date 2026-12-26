@@ -167,6 +167,10 @@ class Autoencoder(Detector):
         self.history_ = trainer.run(self.model_, self._rows, X_fit, X_hold)
         return self
 
+    def reconstruct(self, X: np.ndarray) -> np.ndarray:
+        """The network's output for every row of ``X``."""
+        return _batched(self.model_, torch.as_tensor(np.asarray(X, dtype=np.float64)), lambda m, x: m(x))
+
     def score(self, X: np.ndarray) -> np.ndarray:
         return _batched(self.model_, torch.as_tensor(np.asarray(X, dtype=np.float64)), self._rows)
 
