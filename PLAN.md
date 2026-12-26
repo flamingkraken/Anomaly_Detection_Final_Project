@@ -40,7 +40,8 @@ boundary) is not tuned: it is the alarm rate.
    Davies-Bouldin, Calinski-Harabasz and Dunn improve over removing 5% at random. Criterion: mean rank over the four.
    Dunn uses the distance between cluster centres, because the minimum distance between two of 28,000 users is noise.
 2. *Detection power* (OC curves, lesson 5): synthetic anomalies of five kinds at five strengths, from subtle to
-   extreme; the share missed at a 5% false-alarm rate. Criterion: mean share caught over kinds and strengths.
+   extreme; the share missed at a 5% alarm rate (first written "false-alarm rate", corrected after the run: without labels
+   the share of false alarms is unknown). Criterion: mean share caught over kinds and strengths.
 3. *Stability*: top-5% Jaccard between final models fitted on disjoint halves of train.
 
 **Winner:** lowest mean of the three ranks; a tie goes to the faster method. Agreement between methods is reported but not

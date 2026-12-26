@@ -339,7 +339,7 @@ There are #S.n_injected users per kind and strength, repeated with five seeds.
   [Super-fan], [18–22 hours of ordinary listening every day],
 )
 
-The result is the *operating characteristic (OC) curve* of quality control: the probability $beta$ of _missing_ a change, against the size of the change, at a false-alarm rate of 5% (@fig-oc).
+The result is the *operating characteristic (OC) curve* of quality control: the probability $beta$ of _missing_ a change, against the size of the change, at a fixed alarm rate (@fig-oc). Each method's limit is set so that it flags 5% of the _real_ users. This is an alarm rate, not a false-alarm rate: some of those 5% may be true anomalies, and without labels we cannot know how many.
 
 #figure(kind: image, graph("report_oc"), caption: [OC curves: share of planted anomalies missed at a 5% alarm rate. The lower the curve, the better the detector. Strength 0 is an ordinary user.]) <fig-oc>
 
@@ -370,7 +370,7 @@ The z-score, PCA and LOF would flag almost the same people if they had been trai
 
 *More complex did not mean better.* The two neural networks come seventh and ninth. The autoencoder has average power and low stability; Deep SVDD would be a candidate if its verdicts did not change with the sample.
 
-*A warning about alarms.* Suppose 1% of all users were anomalous and LOF caught the average #pc(power("lof")) of them at a 5% false-alarm rate. Bayes' rule then gives a precision of only #pc(0.01 * power("lof") / (0.01 * power("lof") + 0.99 * 0.05)): about nine of ten alarms would be false.
+*A warning about alarms.* Our true false-alarm rate is unknown, but an example shows the danger. Suppose 1% of all users were anomalous, LOF caught #pc(power("lof")) of them, its average on the planted ones, and it also flagged 5% of the ordinary users. Bayes' rule then gives a precision of only #pc(0.01 * power("lof") / (0.01 * power("lof") + 0.99 * 0.05)): about nine of ten alarms would be false.
 This is the *base-rate fallacy* @axelsson. A short list, agreement between methods, and a readable reason for every flag are ways to live with it.
 
 = Who are the unusual users? <sec-kinds>
