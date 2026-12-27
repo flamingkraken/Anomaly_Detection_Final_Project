@@ -10,11 +10,20 @@ import pandas as pd
 import pytest
 
 from src import labelfree as L
+from src import robustness
 
 REPORT = Path(__file__).resolve().parents[1] / "report"
-spec = importlib.util.spec_from_file_location("update_numbers", REPORT / "update_numbers.py")
-un = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(un)
+
+
+def load_script(name: str):
+    """A script of the ``report`` folder as a module."""
+    spec = importlib.util.spec_from_file_location(name, REPORT / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+un = load_script("update_numbers")
 
 Z, PCA = "Robust z-score (MAD)", "PCA (SPE + T²)"
 RANKING = ["LOF", "kNN distance", "GMM", "One-Class SVM", PCA, "DBSCAN", "Deep SVDD", Z, "Autoencoder"]
@@ -174,6 +183,45 @@ def test_what_went_wrong(tab):
     assert (gain > 0).all() and gain.idxmax() == "Isolation Forest"
     share = tab("scaling")["PC1 share of variance"]
     assert share.iloc[0] > 0.7 > 0.4 > share.iloc[1]
+
+
+def test_trade_offs(tab):
+    main, power, stable = tab("main"), tab("power")["power"], tab("stability")["stability"]
+    assert main["ROC-AUC"].idxmax() == "Isolation Forest" and main["PR-AUC"].idxmax() == PCA
+    assert power.idxmax() == "GMM" and stable.idxmax() == Z and power[Z] < power["LOF"]
+    longer_is_better = main.index[main["precision@5%"] > main["precision@1%"]]
+    assert {PCA, "LOF"} <= set(longer_is_better) and "Autoencoder" not in longer_is_better
+    assert len(longer_is_better) == 5  # "for half of the methods"
+
+
+def test_robustness_of_the_decision():
+    """The statements of "How robust is the decision?", on numbers recomputed from the stored runs."""
+    stored = json.loads((REPORT / "robust.json").read_text(encoding="utf-8"))
+    r = robustness.build(REPORT.parent / "notebooks" / "robustness")
+    assert json.loads(json.dumps(r, default=lambda x: x.item())) == stored
+    c = r["choices"]
+    for same in ("rate 0.01", "rate 0.02", "rate 0.05", "rate 0.1", "manhattan", "behaviour"):
+        assert c[same]["first"] == ["LOF"], same
+    assert r["resamples won"] == 10 and all(x["first"] == ["LOF"] for x in r["knn"])
+    assert {x["k"]: x["first"] for x in r["lof"]} == {
+        **dict.fromkeys((100, 200, 400, 6400), ["kNN distance"]),
+        800: ["kNN distance", "LOF k=800"],
+        1600: ["LOF"],
+        3200: ["LOF k=3200"],
+    }
+    first = c["mahalanobis"]["mean rank"]
+    assert sorted(first, key=first.get)[:4] == ["GMM", "One-Class SVM", PCA, "LOF"]
+    assert c["active5"]["first"] == [PCA] and c["active5"]["LOF place"] == 3
+    assert c["mahalanobis, LOF only"]["first"] == ["kNN distance"] and c["mahalanobis, LOF only"]["LOF place"] == 6
+    assert c["manhattan, LOF only"]["first"] == ["LOF"] and r["svdd"]["power place"] == 8
+    once, few = ({m: g["0.05"][k] for m, g in r["groups"].items()} for k in ("one active day", "under 5 active days"))
+    assert once["LOF"] < once[PCA] and few["LOF"] > few[PCA]  # why the cause of LOF's win is not established
+    assert once["Autoencoder"] < once["LOF"] < once["LOF k=3200"]
+    low, high = zip(*(g["churn 95%"] for g in r["lof kinds"]), strict=True)
+    base = 0.0899  # churn rate of the test users
+    assert min(low[:2]) > base and max(low[2:]) < base < min(high[2:])
+    skip = [g["skip_ratio"] for g in r["lof kinds"]]
+    assert [g["days_active"] for g in r["lof kinds"]] == [11, 3, 3, 1] and skip[2] > 0.5 and skip[3] == 1
 
 
 def test_no_placeholder_is_left():

@@ -123,3 +123,15 @@ def test_export(tmp_path):
     assert got["tables"]["t"] == [{"row": "m", "x": 1.5, "h": "(32,)"}, {"row": "n", "x": None, "h": "a"}]
     with pytest.raises(ValueError, match="user IDs"):
         export.save(tmp_path / "n.json", {"t": pd.DataFrame({"msno": ["u"]})}, {})
+
+
+def test_rank_candidates_picks_the_sample_and_alarm_rate():
+    def row(method: str, power: float, sample: str = "all", frac: float = 0.05) -> dict:
+        gains = dict.fromkeys(L.INDICES, power)
+        return {"method": method, "sample": sample, "frac": frac, "power": power, "stability": power, **gains}
+
+    rows = [row("a", 0.9), row("b", 0.5), row("c", 1.0), row("a", 0.1, "r0"), row("b", 0.5, "r0")]
+    rows += [row("a", 0.1, frac=0.01), row("b", 0.5, frac=0.01)]
+    assert L.rank_candidates(rows, ["a", "b"]).index.tolist() == ["a", "b"]  # c is not a candidate
+    assert L.rank_candidates(rows, ["a", "b"], sample="r0").index[0] == "b"
+    assert L.rank_candidates(rows, ["a", "b"], frac=0.01).index[0] == "b"

@@ -1,4 +1,4 @@
-"""Build the ZIP to submit: the report PDF, the executed notebook and the code it imports.
+"""Build the ZIP to submit: the report PDF, the executed notebooks and the code they import.
 
 The executed notebook takes its outputs from the final Kaggle run and its Markdown from ``notebooks/``, because the
 takeaways are written after the run. Every code cell must be exactly the one that ran.
@@ -20,6 +20,9 @@ ROOT = Path(__file__).resolve().parents[1]
 NOTEBOOK = ROOT / "notebooks" / "anomaly_detection.ipynb"
 # What the README's install and test-data steps need (requirements.txt installs the project from pyproject.toml).
 EXTRA = ("README.md", "requirements.txt", "pyproject.toml", "scripts/download_data.py", "scripts/make_sample_data.py")
+# The second notebook is committed with its outputs, because it needs only the stored results next to it.
+ROBUSTNESS = ("notebooks/robustness.ipynb", "kaggle/robustness/run_robustness.py")
+ROBUSTNESS += tuple(f"notebooks/robustness/{scenario}.json" for scenario in ("baseline", "behaviour", "active5"))
 USER_ID = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{43}=(?![A-Za-z0-9+/=])")  # KKBox user IDs are base64 SHA-256
 
 
@@ -58,7 +61,7 @@ def main(run_dir: str, target: str) -> None:
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
         z.write(ROOT / "report" / "report.pdf", "report.pdf")
         z.writestr("notebooks/anomaly_detection.ipynb", notebook)
-        for path in [*sorted((ROOT / "src").glob("*.py")), *(ROOT / f for f in EXTRA)]:
+        for path in [*sorted((ROOT / "src").glob("*.py")), *(ROOT / f for f in EXTRA + ROBUSTNESS)]:
             z.write(path, str(path.relative_to(ROOT)))
         print("\n".join(z.namelist()))
 
