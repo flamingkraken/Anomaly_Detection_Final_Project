@@ -405,7 +405,7 @@ The decision rests on choices that could have been made differently. After the f
 *What does change it:*
 - *A neighbourhood that is too small or too large.* Below $k$ = 800 kNN distance wins, at 800 the two are level, and at 6,400 LOF falls far behind. It wins at 1,600 and 3,200, that is 5–11% of the fitted users.
 - *A Mahalanobis-type distance:* the Euclidean distance on the whitened principal components that keep 90% of the variance, which removes the correlations between the inputs. If both LOF and kNN distance use it, LOF drops to place #R.choices.mahalanobis.at("LOF place"), closely behind the GMM, the One-Class SVM and PCA. If only LOF uses it, LOF is #(("fifth", "sixth").at(R.choices.at("mahalanobis, LOF only").at("LOF place") - 5)) and kNN distance first. (With Manhattan, LOF stays first either way.) Who is flagged depends on the distance too: LOF's Euclidean list overlaps with its Mahalanobis list by only #f(R.at("overlap with LOF").mahalanobis), and with its Manhattan list by #f(R.at("overlap with LOF").manhattan).
-- *Leaving out users with fewer than five active days.* Among the remaining #int(R.at("active5 test users")) test users *PCA is clearly first* (mean rank #rk("active5", "pca"), LOF #rk("active5", "lof")). We chose the limit of five days after the final run and tried no other.
+- *Leaving out users with fewer than five active days.* Among the remaining #int(R.at("active5 test users")) test users *PCA is clearly first* (mean rank #rk("active5", "pca"), LOF #rk("active5", "lof")). Here the detectors were also _fitted_ on such users only, so the advantage is that of PCA trained on well-observed users. We chose the limit of five days after the final run and tried no other.
 
 #let once(m) = pc(R.groups.at(m).at("0.05").at("one active day"))
 #let few(m) = pc(R.groups.at(m).at("0.05").at("under 5 active days"))
@@ -434,10 +434,12 @@ The anomalies are the *#int(S.flagged) users (1%) on whom the ten methods agree 
   },
 )
 
+#block(breakable: false)[
 + *Heavy listeners* play music for almost seven hours a day. #pc(ksign("heavy day (> 20 h)", 0)) have a day above 20 hours, #pc(ksign("corrupt day (> 24 h logged)", 0)) an impossible one above 24, and #pc(ksign("looping (unique-song ratio < 0.3)", 0)) replay few songs: fans, shared accounts, bots or faulty loggers.
 + *Barely active users* appear on two days for a quarter of an hour.
 + *Skippers* return on several days but give up on more than half of their songs. Perhaps they do not find what they like.
 + *One-day visitors* open the application once, skip everything and leave within a minute.
+]
 
 #figure(kind: image, graph("report_signs", width: 92%), caption: [Readable signs: the share of each group that shows them. Above the line: listening. Below: contracts.]) <fig-signs>
 
@@ -568,10 +570,11 @@ No method and no measure was best at everything. @tab-tradeoffs lists the trade-
 
 == What KKBox should do
 
-- *Split the users by how much we have seen of them.* With at least five active days, *the PCA control charts decide* who is checked, with the GMM as a second opinion for payment irregularities.
-- *With fewer days, wait.* A single odd day is a reason to collect more data, not to act. These users are #few("LOF") of LOF's list, so LOF over all users is an overview of what is unusual, not a work list.
+- *Split the users by how much we have seen of them.* With at least five active days, *PCA control charts, fitted on these users only, decide* who is checked, with the GMM as a second opinion for payment irregularities.
+- *With fewer days, do not judge the individual user yet.* A single odd day is a reason to collect more data. These users are #few("LOF") of LOF's list, so LOF over all users is an overview of what is unusual, not a work list.
 - *Start with the users on whom many methods agree.* Most alarms on rare events are false, so the order matters.
-- *Send each kind to the right team.* Impossible days go to engineering. Days above 20 hours get a human check: fraud, or a fan for the loyalty programme. Skippers and one-day visitors get better recommendations and a better first day. Unusual contracts go to retention, ideally before a long plan ends.
+- *Send each kind to the right team.* Impossible days go to engineering. Days above 20 hours get a human check: fraud, or a fan for the loyalty programme. Unusual contracts go to retention, ideally before a long plan ends.
+- *Read the barely active users, skippers and one-day visitors as a group, not one by one.* Most were seen too briefly to judge a single user, but many of them together are a hint about the product: the recommendations, or the first day.
 
 == What went wrong, and what we learned <sec-attempts>
 
