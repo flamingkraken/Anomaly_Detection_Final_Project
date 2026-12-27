@@ -55,8 +55,7 @@
   *Abstract.* Which subscribers of a music-streaming service behave unlike everyone else? Nobody has a list of them, so we search #int(S.users) KKBox users with ten
   unsupervised detectors and also _judge_ the detectors without labels. *(1)* Every setting follows a label-free rule, and three label-free tests choose the detector: do the
   clusters get cleaner without the flagged users, are planted anomalies caught, and would other data flag the same people? *Our rule chooses LOF.* It stays first when we change the alarm rate or drop the profile inputs, but not with a much smaller or larger neighbourhood, and not among users with at least five active days, where PCA is better.
-  Deep SVDD, our additional method, is unstable. *(2)* The unusual users come in four readable kinds: heavy listeners, barely active users, skippers and
-  one-day visitors. *(3)* Churn, our only outside yardstick, comes last. Unusual users do leave more often, #pc(votes(8)) of those flagged by eight methods against #pc(votes(0)) of those flagged by none, but the detector that matches churn best (PCA) is
+  Deep SVDD, our additional method, is unstable. *(2)* Among the users we have observed well, PCA's list is mostly about unusual _payment_: irregular payers and long prepaid plans, then heavy listeners and skippers. Every flag can be split into its reasons. *(3)* Churn, our only outside yardstick, comes last. Unusual users do leave more often, #pc(votes(8)) of those flagged by eight methods against #pc(votes(0)) of those flagged by none, but the detector that matches churn best (PCA) is
   not the one that the label-free tests choose.
 ]
 
@@ -368,19 +367,9 @@ The z-score, PCA and LOF would flag almost the same people if they had been trai
 
 #figure(kind: image, graph("report_decision", width: 88%), caption: [Rank of every method on the three tests (1 = best), sorted by the mean rank. Equal results share a rank.]) <fig-decision>
 
-*How much does this depend on $k$?* The rule had picked the largest $k$ in our search, so after the final run we tested two larger values with the same seeds (@tab-lofk). Our choice stays 1,600, as fixed in advance.
-
 #let lofk = N.lof_check
-#tbl(
-  columns: (auto,) * 6, align: (left,) + (center,) * 5, label: <tab-lofk>,
-  caption: [A check made after the final run: LOF with larger neighbourhoods, and its place among the ten methods.],
-  head[$k$ (share of the fitted users)][Stability in the search][Planted anomalies caught][Silhouette gain over random][Mean rank][Place],
-  ..for r in lofk { ([#int(r.k) (#pc(r.k / 30000))], f(r.at("search stability"), d: 3), pc(r.power), f(r.at("gain Silhouette"), d: 3), f(r.at("mean rank"), d: 1), str(r.place)) },
-)
-
-Doubling $k$ changes little: LOF stays first. *At 6,400 it falls to place #lofk.at(2).place, and kNN distance would win.* LOF is then no longer local: it agrees with itself very well, but it catches far fewer planted anomalies and removing its users makes the clusters _worse_.
-And our own rule would have fallen for it. Had 6,400 been in the search, 1,600 would have missed the 0.05 tolerance by #f(lofk.at(2).at("search stability") - 0.05 - lofk.at(0).at("search stability"), d: 4), and the rule would have chosen 6,400.
-*Stability alone is a poor guide, because a detector can be stably wrong.*
+*How much does this depend on $k$?* The rule had picked the largest $k$ in our search, so after the final run we tested two larger values with the same seeds. Doubling $k$ to 3,200 changes little. *At 6,400 LOF falls to place #lofk.at(2).place.* It is then no longer local: it agrees with itself very well (stability #f(lofk.at(2).at("search stability")) in the search), but it catches only #pc(lofk.at(2).power) of the planted anomalies, and removing its users makes the clusters _worse_.
+And our own rule would have fallen for it: with 6,400 in the search, 1,600 would have missed the 0.05 tolerance by #f(lofk.at(2).at("search stability") - 0.05 - lofk.at(0).at("search stability"), d: 4). *Stability alone is a poor guide, because a detector can be stably wrong.* Our choice stays 1,600, as fixed in advance.
 
 *More complex did not mean better.* The two neural networks come seventh and ninth. The autoencoder has average power and low stability; Deep SVDD's power is second here, but its verdicts change with the sample.
 
@@ -389,7 +378,7 @@ This is the *base-rate fallacy* @axelsson. A short list, agreement between metho
 
 == How robust is the decision? <sec-robust>
 
-The decision rests on choices that could have been made differently. After the final run we therefore repeated it on Kaggle, changing one choice at a time and keeping all settings as chosen (@fig-robust). The runs use other random halves, and the networks are trained again, so the mean ranks move a little. *Deep SVDD moves a lot:* with the same settings it catches #pc(R.svdd.power) of the planted anomalies instead of #pc(power("svdd")), place #R.svdd.at("power place") instead of second. Its power is as unreliable as its list. These runs change nothing above\; they show how far the result carries.
+The decision rests on choices that could have been made differently. After the final run we therefore repeated it on Kaggle, changing one choice at a time and keeping all settings as chosen (@fig-robust). The networks are trained again and the random halves differ, so the mean ranks move a little. *Deep SVDD moves a lot:* with the same settings it catches #pc(R.svdd.power) of the planted anomalies instead of #pc(power("svdd")), place #R.svdd.at("power place") instead of second. Its power is as unreliable as its list. These runs change nothing above\; they show how far the result carries.
 
 #figure(kind: image, graph("report_robust"), caption: [The decision repeated with other choices. Left: LOF at other values of $k$, against the best of the other nine methods. Right: mean ranks of all ten methods. Above the dotted line LOF stays first; below it, it does not.]) <fig-robust>
 
@@ -399,18 +388,80 @@ The decision rests on choices that could have been made differently. After the f
 *What does change it:*
 - *A neighbourhood that is too small or too large.* Below $k$ = 800 kNN distance wins, at 800 the two are level, and at 6,400 LOF falls far behind. It wins at 1,600 and 3,200, that is 5–11% of the fitted users.
 - *A Mahalanobis-type distance:* the Euclidean distance on the whitened principal components that keep 90% of the variance, which removes the correlations between the inputs. If both LOF and kNN distance use it, LOF drops to place #R.choices.mahalanobis.at("LOF place"), closely behind the GMM, the One-Class SVM and PCA. If only LOF uses it, LOF is #(("fifth", "sixth").at(R.choices.at("mahalanobis, LOF only").at("LOF place") - 5)) and kNN distance first. (With Manhattan, LOF stays first either way.) Who is flagged depends on the distance too: LOF's Euclidean list overlaps with its Mahalanobis list by only #f(R.at("overlap with LOF").mahalanobis), and with its Manhattan list by #f(R.at("overlap with LOF").manhattan).
-- *Leaving out users with fewer than five active days.* Among the remaining #int(R.at("active5 test users")) test users *PCA is clearly first* (mean rank #rk("active5", "pca"), LOF #rk("active5", "lof")). Here the detectors were also _fitted_ on such users only, so the advantage is that of PCA trained on well-observed users. We chose the limit of five days after the final run and tried no other.
+- *Leaving out the barely observed users.* If only users with at least five active days are kept (#int(R.at("active test users").at("5")) test users), *PCA is clearly first* (mean rank #rk("active5", "pca"), LOF #rk("active5", "lof")). The limit itself hardly matters: with 3, 7 or 10 days PCA is first as well (#rk("active3", "pca"), #rk("active7", "pca") and #rk("active10", "pca")\; LOF #rk("active3", "lof"), #rk("active7", "lof") and #rk("active10", "lof")). So removing the #pc(1 - R.at("active test users").at("3") / S.test_users) of users with one or two active days is enough. On the users they share, PCA's lists for 3 and for 10 days still overlap by #f(R.pca.overlap.at("3-10")). The detectors were also _fitted_ on such users only, so the advantage is that of PCA trained on well-observed users.
 
-#let once(m) = pc(R.groups.at(m).at("0.05").at("one active day"))
 #let few(m) = pc(R.groups.at(m).at("0.05").at("under 5 active days"))
-*Why does the last change matter so much? We do not know.* Our first guess was that LOF copes better with two clouds, regular listeners and hardly active users, because it compares every user with the local surroundings. The lists support this only in part. Fewer of LOF's flagged users were active on a single day (#once("LOF"), PCA #once(methods.pca)), but _more_ of them had fewer than five active days (#few("LOF"), PCA #few(methods.pca)).
-And the share does not explain the ranking: the autoencoder has #once(methods.ae) one-day users and ranks near the bottom, while LOF with $k$ = 3,200 has #once("LOF k=3200") and still wins.
+*Why does the last change matter so much? We do not know.* Barely observed users alone do not explain it: #few("LOF") of LOF's flagged users have fewer than five active days, but so have #few(methods.pca) of PCA's.
 
-#key[LOF is the choice of our rule for the question fixed in advance: one detector for _all_ users. For the #pc(R.at("active5 test users") / S.test_users) of users with at least five active days, the evidence favours PCA.]
+#key[LOF is the choice of our rule for the question fixed in advance: one detector for _all_ users. For the #pc(R.at("active test users").at("5") / S.test_users) of users with at least five active days, the evidence favours PCA.]
 
 = Who are the unusual users? <sec-kinds>
 
-The anomalies are the *#int(S.flagged) users (1%) on whom the ten methods agree most*, by mean percentile rank over all #int(S.users) users. LOF alone has #pc(val("own", "LOF", "share of the consensus top 1% in the method's top 5%")) of them in its top 5%. K-means groups them. Two groups are clearest (silhouette #f(st("ks").at(0).silhouette)), but too coarse to be useful; the best finer split has four (#f(st("ks").at(2).silhouette)). Read them as overlapping types, not sharp clusters. We use the consensus here, not LOF alone, so that the kinds do not depend on one method; LOF's own list follows below.
+#let P = R.pca
+#let G = P.kinds.groups
+#let sign(i, k) = pc(G.at(i).signs.at(k))
+#let PL = P.limits.at("5")
+#let profile = ("city", "age", "registered_via", "gender", "tenure_days").map(k => P.at("share of the score, flagged").at(k)).sum()
+#let hours(x) = if x < 60 [#f(x, d: 0) s] else if x < 7200 [#f(x / 60, d: 0) min] else [#f(x / 3600, d: 1) h]
+
+== The users we would check first <sec-pcalist>
+
+Following @sec-robust, we take the users with at least five active days and let PCA, fitted on such users only, flag the top 5%: #int(PL.users) of #int(PL.test) test users. With 4 to 8 groups allowed, as before, K-means and the silhouette pick four (@tab-pcakinds). But the silhouette is low and almost flat (#f(P.kinds.silhouette.at("4"))), so the groups are a description, not a discovery.
+
+#tbl(
+  columns: (1.5fr, 1fr, 1fr, 1fr, 1fr, 1fr), align: (left,) + (center,) * 5, label: <tab-pcakinds>,
+  caption: [The users PCA flags among those with at least five active days: medians, and shares of users with a sign (from a later run, as @sec-robust).],
+  head[][Irregular payers][Long prepaid plans][Heavy listeners][Skippers][Not flagged],
+  ..{
+    let line(name, show_, last) = (name, ..G.map(show_), last)
+    let med(name, key, show_) = line(name, g => show_(g.median.at(key)), show_(PL.at("median, others").at(key)))
+    let has(name, key) = line(name, g => pc(g.signs.at(key)), pc(PL.at("signs, others").at(key)))
+    line([Users], g => int(g.users), int(PL.test - PL.users))
+    med([Active days], "days_active", x => f(x, d: 0))
+    med([Listening per active day], "mean_daily_secs", hours)
+    med([Share of songs skipped], "skip_ratio", pc)
+    med([Length of the last plan (days)], "last_plan_days", x => f(x, d: 0))
+    has([Auto-renewal off], "auto-renew off")
+    has([3 or more payment methods], ">= 3 payment methods")
+    has([A day above 20 hours], "heavy day (> 20 h)")
+  },
+)
+
++ *Irregular payers* listen like everyone else, but #sign(0, ">= 3 payment methods") have used three or more payment methods, #sign(0, "cancellation") have cancelled before, and #sign(0, "free transaction") had a free transaction.
++ *Long prepaid plans:* the median plan lasts #f(G.at(1).median.last_plan_days, d: 0) days, without auto-renewal. Their listening is ordinary, too.
++ *Heavy listeners* play music for #f(G.at(2).median.mean_daily_secs / 3600, d: 0) hours a day. #sign(2, "corrupt day (> 24 h logged)") have an impossible day above 24 hours, and #sign(2, "looping (unique-song ratio < 0.3)") replay few songs: fans, shared accounts, bots or faulty loggers.
++ *Skippers* give up on most of their songs. Perhaps they do not find what they like.
+
+#key[Two thirds of this list (#pc((G.at(0).users + G.at(1).users) / PL.users)) fall into the two groups that stand out by how they _pay_, with ordinary listening.]
+
+== Why was this user flagged? <sec-example>
+
+#let ex = G.at(1).example
+#let profile-inputs = ("city", "age", "registered_via", "gender", "tenure_days")
+#let profile-of(user) = profile-inputs.map(k => user.contributions.at(k)).sum() / user.score
+A PCA score can be split exactly into one part per input, so every alarm comes with its reasons. @fig-example shows one user. It is the user closest to the centre of the long prepaid plans. We chose this group because its reasons are the clearest; the examples of the other three are in `robustness.ipynb`.
+
+#figure(kind: image, grid(columns: (1.35fr, 1fr), gutter: 10pt, align: horizon,
+  graph("report_example"),
+  {
+    set text(size: 7.8pt)
+    let row(name, key, show_) = (name, show_(ex.values.at(key)), show_(P.at("median, all").at(key)))
+    let n(x) = f(x, d: 0)
+    table(columns: (1fr, auto, auto), align: (left, center, center), inset: (x: 4pt, y: 3.2pt), stroke: (x, y) => (bottom: 0.4pt + luma(200)),
+      head[][This user][Median],
+      ..row([Last plan (days)], "last_plan_days", n), ..row([Transactions], "n_transactions", n),
+      ..row([Auto-renewal], "last_auto_renew", x => if x == 1 [on] else [off]),
+      ..row([Active days], "days_active", n), ..row([Listening per active day], "mean_daily_secs", x => [#f(x / 3600, d: 1) h]),
+      ..row([Share of songs skipped], "skip_ratio", pc))
+  }), caption: [One flagged user. Left: the parts of the PCA score, from the largest to the smallest; the two orange ones make up most of it. Right: some of the user's values (rounded) next to the median of all test users with at least five active days.]) <fig-example>
+
+One payment for #f(ex.values.last_plan_days, d: 0) days instead of a monthly renewal gives #pc((ex.contributions.last_plan_days + ex.contributions.n_transactions) / ex.score) of the score. The listening is ordinary. This looks less like fraud than like a customer to contact before the plan runs out.
+
+*Read the reasons before acting.* Over the whole list, #pc(profile) of the score comes from the profile (#pc(P.at("share of the score, flagged").city) from the city alone). For the central user of the irregular payers, the largest group, it is even #pc(profile-of(G.at(0).example)). A rare city is no reason to check anybody, so such an alarm should be skipped.
+
+== All users: the consensus of ten methods <sec-consensus>
+
+Which kinds appear if nobody is left out? Here we take the *#int(S.flagged) users (1%) on whom the ten methods agree most*, by mean percentile rank over all #int(S.users) users. Two groups are clearest (silhouette #f(st("ks").at(0).silhouette)), but too coarse to be useful; the best finer split has four (#f(st("ks").at(2).silhouette)). Read them as overlapping types, not sharp clusters.
 
 #tbl(
   columns: (1.4fr, 1fr, 1fr, 1fr, 1fr, 1fr), align: (left,) + (center,) * 5, label: <tab-kinds>,
@@ -422,70 +473,36 @@ The anomalies are the *#int(S.flagged) users (1%) on whom the ten methods agree 
     line([Users], "users", int)
     line([Active days], "days_active", x => f(x, d: 0))
     line([Listening per active day], "mean_daily_secs", x => if x < 60 [#f(x, d: 0) s] else if x < 7200 [#f(x / 60, d: 0) min] else [#f(x / 3600, d: 1) h])
-    line([Songs per active day], "mean_daily_plays", x => f(x, d: 0))
     line([Share of songs skipped], "skip_ratio", pc)
     line([Transactions], "n_transactions", x => f(x, d: if calc.fract(x) == 0 { 0 } else { 1 }))
   },
 )
 
-#block(breakable: false)[
-+ *Heavy listeners* play music for almost seven hours a day. #pc(ksign("heavy day (> 20 h)", 0)) have a day above 20 hours, #pc(ksign("corrupt day (> 24 h logged)", 0)) an impossible one above 24, and #pc(ksign("looping (unique-song ratio < 0.3)", 0)) replay few songs: fans, shared accounts, bots or faulty loggers.
-+ *Barely active users* appear on two days for a quarter of an hour.
-+ *Skippers* return on several days but give up on more than half of their songs. Perhaps they do not find what they like.
-+ *One-day visitors* open the application once, skip everything and leave within a minute.
-]
+*Heavy listeners and skippers return* (@tab-kinds). New are the *barely active users*, seen on two days for a quarter of an hour, and the *one-day visitors*, who open the application once, skip everything and leave within a minute. On the map (@fig-tsne) they occupy different regions. Unusual contracts are no group of their own here, but run through the first three: #pc(lift("long last plan (> 30 days)", "flagged")) of the flagged users have a plan of more than 30 days (others: #pc(lift("long last plan (> 30 days)", "not flagged"))).
 
-#figure(kind: image, graph("report_signs", width: 92%), caption: [Readable signs: the share of each group that shows them. Above the line: listening. Below: contracts.]) <fig-signs>
+#figure(kind: image, box(width: 35%, part("char_tsne", l: 0.5)), caption: [t-SNE map @tsne (perplexity 40) of the flagged users and 4,000 others (grey). Group 0: heavy listeners, 1: barely active, 2: skippers, 3: one-day visitors. Neighbours on the map are similar users; distances between far-apart groups mean nothing.]) <fig-tsne>
 
-*Unusual contracts run through the first three groups,* not the one-day visitors (@fig-signs, below the line). Among the flagged users, #pc(lift("long last plan (> 30 days)", "flagged")) have a plan of more than 30 days (others: #pc(lift("long last plan (> 30 days)", "not flagged"))), and #pc(lift(">= 3 payment methods", "flagged")) use three or more payment methods (others: #pc(lift(">= 3 payment methods", "not flagged"))).
+*Two cautions.* #pc(S.sign_flagged) of the flagged users show at least one readable sign, but so do #pc(S.sign_others) of the others: signs explain a flag, they do not replace the detector. And #pc(S.short_flagged) of the flagged users have fewer than five active days (others: #pc(S.short_others)), so "unusual" partly means "hardly observed".
 
-#figure(kind: image, box(width: 66%, part("char_tsne", l: 0.5)), caption: [t-SNE map @tsne (perplexity 40) of the flagged users and 4,000 others (grey). Group 0: heavy listeners, 1: barely active, 2: skippers, 3: one-day visitors. Neighbours on the map are similar users; distances between far-apart groups mean nothing.]) <fig-tsne>
-
-On the map (@fig-tsne) the kinds occupy different regions, mostly at the edges: heavy listeners on the right, one-day visitors at the upper left. *Two cautions.* #pc(S.sign_flagged) of the flagged users show at least one readable sign, but so do #pc(S.sign_others) of the others: signs explain a flag, they do not replace the detector. And #pc(S.short_flagged) of the flagged users have fewer than five active days (others: #pc(S.short_others)), so "unusual" partly means "hardly observed".
-
-*Does LOF alone tell the same story?* In part. We grouped its own top 5% of the test users (#int(R.at("lof kinds").map(g => g.users).sum())) in the same way (@tab-lofkinds). Barely active users, skippers and one-day visitors return. The heavy listeners do not form a group of their own: LOF's largest group listens for #f(R.at("lof kinds").at(0).mean_daily_secs / 3600, d: 1) hours a day and is a mix of moderately heavy listening and unusual contracts.
-#pc(R.at("lof kinds").at(0).looping) of them replay few songs and #pc(R.at("lof kinds").at(0).at("auto-renew off")) have auto-renewal switched off. LOF's list overlaps with the consensus list of the same length by only #f(R.at("overlap consensus").at("0.05")), so *the choice of the detector decides who is flagged, and partly which kinds appear.* The two sets of groups are not measured alike, though: the consensus kinds come from the top 1% of all users, LOF's from the top 5% of the test users. #pc(R.groups.LOF.at("0.05").at("under 5 active days")) of LOF's users have fewer than five active days, so its list, too, partly means "hardly observed".
-
-#tbl(
-  columns: (1.5fr, 1fr, 1fr, 1fr, 1fr), align: (left,) + (center,) * 4, label: <tab-lofkinds>,
-  caption: [The groups inside LOF's own top 5% of the test users (medians, and shares of users with a sign; from the robustness run).],
-  head[][Mixed][Barely active][Skippers][One-day visitors],
-  ..{
-    let line(name, key, show_) = (name, ..R.at("lof kinds").map(g => show_(g.at(key))))
-    line([Users], "users", int)
-    line([Active days], "days_active", x => f(x, d: 0))
-    line([Listening per active day], "mean_daily_secs", x => if x < 100 [#f(x, d: 0) s] else if x < 7200 [#f(x / 60, d: 0) min] else [#f(x / 3600, d: 1) h])
-    line([Share of songs skipped], "skip_ratio", pc)
-    line([Users who replay few songs], "looping", pc)
-    line([Users with auto-renewal off], "auto-renew off", pc)
-  },
-)
+*The choice of the detector also decides who is flagged.* LOF's own list overlaps with the consensus list of the same length by only #f(R.at("overlap consensus").at("0.05")). It, too, holds barely active users, skippers and one-day visitors, but no separate group of heavy listeners (`robustness.ipynb`).
 
 = A look from outside: churn <sec-churn>
 
 Only now do we open the churn label, on the test users. It is a *secondary and imperfect* yardstick: most people leave for ordinary reasons, and a super-fan is unusual but stays. Nothing above was changed because of it.
 
-== Do unusual users leave more often? Many do
+== Do unusual users leave more often?
 
-Churn rises from #pc(votes(0)) of the users flagged by no method to #pc(votes(8)) at eight; beyond that the groups are too small to say more (@fig-churngroups). All four kinds of the consensus list leave more often than ordinary users (#pc(ckind("not flagged"))).
-
-#figure(kind: image, graph("report_churn_groups"), caption: [Churn rates. Left: test users by the number of methods that flag them, with 95% Wilson intervals. Middle: the four kinds. Right: flagged users with a contract sign (orange) or an extreme day (blue).]) <fig-churngroups>
-
-#let lk(i) = {
-  let g = R.at("lof kinds").at(i)
-  [#pc(g.churn), 95% interval #f(100 * g.at("churn 95%").at(0), d: 0)–#f(100 * g.at("churn 95%").at(1), d: 0)%]
+#let gc(i) = {
+  let (low, high) = G.at(i).at("churn 95%")
+  [#pc(G.at(i).churn), #f(100 * low, d: 0)–#f(100 * high, d: 0)%]
 }
-*This does not hold for LOF's own list* (@tab-lofkinds). Its mixed group and its barely active users leave more often (#lk(0); and #lk(1)), but its skippers (#lk(2)) and one-day visitors (#lk(3)) leave about as often as everyone else (#pc(base)). So being flagged as a skipper is not a churn warning in itself; the consensus skippers have unusual contracts far more often.
+*Many do.* Churn rises from #pc(votes(0)) of the users flagged by no method to #pc(votes(8)) at eight; beyond that the groups are too small to say more (@fig-churngroups). *Contracts stand out most.* On PCA's list the users with long prepaid plans leave most often (#gc(1)\; all with 95% intervals). Irregular payers (#gc(0)), heavy listeners (#gc(2)) and skippers (#gc(3)) leave less often, but still more than users who are not flagged (#pc(PL.at("churn, others"))). Heavy listeners and skippers also have auto-renewal off more often (#sign(2, "auto-renew off") and #sign(3, "auto-renew off"), against #pc(PL.at("signs, others").at("auto-renew off"))), so we cannot say how much is due to the listening.
 
-*But look at the right panel.* Flagged users with a plan of more than 30 days churn at #pc(csign("long last plan (> 30 days)")). The #S.heavy_flagged flagged users with a day above 20 hours churn at only #pc(csign("heavy day (> 20 h)")), hardly more than everybody else. *It is the contract, not the listening, that goes with leaving.* These extreme listeners are the good anomalies: if they are real people, KKBox should look after them.
+#figure(kind: image, graph("report_churn_groups", width: 76%), caption: [Churn rates. Left: test users by the number of methods that flag them, with 95% Wilson intervals. Middle: the four kinds. Right: flagged users with a contract sign (orange) or an extreme day (blue).]) <fig-churngroups>
 
-== Which detector matches churn best? Not the one we chose
+== Which detector matches churn best?
 
-We use the PR-AUC as the main measure, because churners are a minority and it ignores the many easy negatives that flatter a ROC curve @saito; @tab-churn and @fig-roc give the other measures. *PCA matches churn best (#pr("pca")); LOF, our choice, is eighth (#pr("lof"))* (@fig-two). The Isolation Forest, last on the label-free tests, is second here.
-
-#figure(kind: image, graph("report_two_questions"), caption: [Left: PR-AUC on churn, with 95% bootstrap intervals; higher is better, chance is #f(base, d: 3). Right: the ranking of the methods by the three label-free tests and by churn.]) <fig-two>
-
-#key[Finding unusual users and predicting who leaves are different tasks. Had we judged by churn alone, we would have ranked LOF eighth and chosen PCA.]
+We use the PR-AUC as the main measure, because churners are a minority and it ignores the many easy negatives that flatter a ROC curve @saito. *PCA matches churn best* (#pr("pca"), 95% bootstrap interval #f(val("boot", methods.pca, "PR-AUC 2.5%"), d: 3)–#f(val("boot", methods.pca, "PR-AUC 97.5%"), d: 3)). LOF, the choice of our rule, is eighth (#pr("lof")), and the Isolation Forest, last on the label-free tests, is second (@tab-churn, @fig-roc). *Finding unusual users and predicting who leaves are different tasks.*
 
 #let ranked = methods.keys().sorted(key: m => -main(m, "PR-AUC"))
 #tbl(
@@ -501,22 +518,15 @@ We use the PR-AUC as the main measure, because churners are a minority and it ig
   [_"Nobody churns"_], [–], [–], [–], [–], [0.00], [–], f(1 - base, d: 3), [0], [0], int(S.test_churners), int(S.test_users - S.test_churners),
 )
 
-#figure(kind: image, part("churn_roc_pr"), caption: [ROC curves (left) and precision-recall curves (right) for churn on the test users. AP is the PR-AUC.]) <fig-roc>
+#figure(kind: image, box(width: 90%, part("churn_roc_pr")), caption: [ROC curves (left) and precision-recall curves (right) for churn on the test users. AP is the PR-AUC.]) <fig-roc>
 
-#figure(kind: image, graph("report_confusion", width: 78%), caption: [Confusion matrices for churn: LOF, our choice, and PCA, the best match. In brackets: share of the row. The matrices of all ten methods are in @tab-churn.]) <fig-confusion>
+#figure(kind: image, graph("report_confusion", width: 62%), caption: [Confusion matrices for churn: LOF, our choice, and PCA, the best match. In brackets: share of the row.]) <fig-confusion>
 
 *Reading the matrices* (@fig-confusion). Of the #int(S.test_churners) churners PCA flags #int(cm("pca", "TP")) and LOF #int(cm("lof", "TP"))\; a random list of the same length would catch about #int(0.05 * S.test_churners). *Accuracy misleads:* every method scores below the #f(1 - base, d: 3) of predicting that nobody churns.
 
-== Why churn is a weak yardstick
-
-*The signal is in the payments* (@fig-signal). On listening alone, a detector is at chance. Auto-renewal was on for #pc(val("by_label", "last_auto_renew", "mean (churn=0)")) of the users who stayed and #pc(val("by_label", "last_auto_renew", "mean (churn=1)")) of those who left. The single rule "auto-renewal is off" has a PR-AUC of #f(rule.at("PR-AUC"), d: 3), more than any detector. For churn, use a churn model.
-A detector of unusual listening can be right about a user and still look useless here.
-
-#figure(kind: image, graph("report_signal", width: 92%), caption: [Where the churn signal is: payments (orange), profile (grey), listening (blue). Left: single features, training users. Right: an Isolation Forest per feature group, validation users.]) <fig-signal>
+*Why is churn a weak yardstick? The signal is in the payments.* An Isolation Forest on the listening features alone is at chance (ROC-AUC #f(val("groups", "listening", "ROC-AUC"))), on the payment features it reaches #f(val("groups", "payment", "ROC-AUC")). The single rule "auto-renewal is off" has a PR-AUC of #f(rule.at("PR-AUC"), d: 3), more than any detector. For churn, use a churn model.
 
 #let sens = st("late")
-*What did ignoring churn cost?* An earlier version, with settings tuned on churn, reached #f(N.earlier.at("PR-AUC").at("PCA (SPE)"), d: 3) with PCA instead of #pr("pca"). Part of the difference is the price of answering our own question instead of the label's; part comes from the score, which used only SPE then, and from slightly different inputs.
-
 == Why we left out the March payments <sec-leak>
 
 *A payment in March can be the answer itself.* Churn asks whether a user whose membership runs out in March 2017 renews it, and most renewals are paid in March. Our first features used every payment up to 31 March: #pc(leak("any transaction in March", "0")) of the users who stayed have a transaction in March, but only #pc(leak("any transaction in March", "1")) of those who left.
@@ -540,7 +550,7 @@ An Isolation Forest that saw nothing but payments then reached a ROC-AUC of #f(S
   caption: [What the features may contain. The expiry date is taken from the user's last payment before 1 March. _Example:_ if it is 20 March, we use payments up to 28 February and listening from 1 to 19 March.],
 ) <fig-time>
 
-#figure(kind: image, graph("report_leak", width: 62%), caption: [What the leak was worth: PR-AUC on churn for the same users and settings, with and without the March data.]) <fig-leak>
+#figure(kind: image, graph("report_leak", width: 54%), caption: [What the leak was worth: PR-AUC on churn for the same users and settings, with and without the March data.]) <fig-leak>
 
 *Is a leak left?* For #pc(S.late_share) of the test users the expiry date lies after March, so all their March logs are used. Without them no PR-AUC changes by more than #f(calc.max(..sens.map(r => calc.abs(r.at("PR-AUC (without them)") - r.at("PR-AUC (all)")))), d: 3), and every ROC-AUC rises. A leak would do the opposite.
 
@@ -552,7 +562,7 @@ A monitoring system must rescore many users. On the log-log axes of @fig-scale a
 
 #figure(
   kind: image,
-  grid(columns: (1.35fr, 1fr), gutter: 8pt, align: horizon,
+  grid(columns: (1fr, 1.05fr), gutter: 8pt, align: horizon,
     part("bonus_scalability"),
     {
       set text(size: 7.8pt)
@@ -570,15 +580,15 @@ A monitoring system must rescore many users. On the log-log axes of @fig-scale a
 
 == Answers to the three questions
 
-*1. Which detector can we trust?* *It depends on the users.* For one list over all users our rule chooses LOF, with a neighbourhood of 5–11% of the fitted users: it is first on the clusters and third on both other tests. But for users with at least five active days, #pc(R.at("active5 test users") / S.test_users) of the test users, PCA is better, and with a Mahalanobis-type distance LOF is no longer first (@sec-robust). LOF's weak spot is payment irregularities: it catches #pc(caught("lof", "payment irregular")) of the planted ones, the GMM #pc(caught("gmm", "payment irregular")).
+*1. Which detector can we trust?* *LOF for one list over all users, PCA for users we have observed well.* Our rule chose LOF, and @sec-robust shows how far that choice carries. LOF's weak spot is payment irregularities: it catches #pc(caught("lof", "payment irregular")) of the planted ones, the GMM #pc(caught("gmm", "payment irregular")).
 
-*2. What kinds of unusual users are there?* Heavy listeners, barely active users, skippers and one-day visitors, with unusual contracts in the first three. Among the heavy listeners there may be fans worth rewarding.
+*2. What kinds of unusual users are there?* Among the users we know well: irregular payers, long prepaid plans, heavy listeners and skippers. Among all users also the barely active and one-day visitors, whom we have hardly seen. The heavy listeners may include fans worth rewarding.
 
-*3. Do they match churn?* Partly. Users on whom many methods agree leave more often, but the link runs through their contracts, and LOF's own skippers and one-day visitors do not leave more often. Unusual _listening_ alone does not predict churn.
+*3. Do they match churn?* Partly. Unusual users leave more often, above all those with unusual contracts. How much unusual _listening_ adds we did not separate; a detector that sees only listening ranks churners no better than chance.
 
 == Trade-offs
 
-No method and no measure was best at everything. @tab-tradeoffs lists the trade-offs we met and what we chose.
+No method and no measure was best at everything (@tab-tradeoffs).
 
 #let p1(m) = main(m, "precision@1%")
 #let r1(m) = p1(m) * calc.floor(0.01 * S.test_users + 1) / S.test_churners
@@ -589,16 +599,17 @@ No method and no measure was best at everything. @tab-tradeoffs lists the trade-
   [*Local against global*], [A small $k$ sees fine detail and reacts to chance; a very large one is stable and misses more.], [A moderate $k$; stability alone would not have shown the upper limit.],
   [*Precision against recall*], [A longer list finds more of what we look for, at the price of more checks. On churn the autoencoder's precision falls from #pc(p1("ae")) in its top 1% to #pc(main("ae", "precision@5%")) in its top 5%, while recall rises from #pc(r1("ae")) to #pc(main("ae", "recall@5%")). It is not a law: for half of the methods, PCA and LOF among them, precision rises too.], [5% to compare methods. In practice, as many alarms as the team can check.],
   [*ROC-AUC against PR-AUC*], [They disagree about the winner on churn: the Isolation Forest leads on ROC-AUC (#f(main("iforest", "ROC-AUC"), d: 3)\; PCA #f(main("pca", "ROC-AUC"), d: 3)), PCA on PR-AUC (#pr("pca")\; forest #pr("iforest")).], [PR-AUC, because only the top of the list is ever checked.],
-  [*Quality against cost and clarity*], [LOF needs #f(main("lof", "runtime_s"), d: 0) s and gives only a score. PCA needs less than a second, and its residuals point to the features that broke the pattern.], [PCA for users with at least five active days, where it is also the better detector; LOF for one list over all users.],
+  [*Quality against cost and clarity*], [LOF needs #f(main("lof", "runtime_s"), d: 0) s and gives only a score. PCA needs less than a second, and its residuals point to the features that broke the pattern.], [PCA where it is also the better detector.],
 )
 
 == What KKBox should do
 
 - *Split the users by how much we have seen of them.* With at least five active days, *PCA control charts, fitted on these users only, decide* who is checked, with the GMM as a second opinion for payment irregularities.
 - *With fewer days, do not judge the individual user yet.* A single odd day is a reason to collect more data. These users are #few("LOF") of LOF's list, so LOF over all users is an overview of what is unusual, not a work list.
-- *Start with the users on whom many methods agree.* Most alarms on rare events are false, so the order matters.
-- *Send each kind to the right team.* Impossible days go to engineering. Days above 20 hours get a human check: fraud, or a fan for the loyalty programme. Unusual contracts go to retention, ideally before a long plan ends.
-- *Read the barely active users, skippers and one-day visitors as a group, not one by one.* Most were seen too briefly to judge a single user, but many of them together are a hint about the product: the recommendations, or the first day.
+- *Within the list, start with the users on whom many methods agree.*
+- *Send each kind to the right team.* Long prepaid plans go to retention, before the plan ends. Irregular payers go to billing. Heavy listeners get a human check: a faulty logger, fraud, or a fan for the loyalty programme. Skippers are a hint for the recommendations.
+- *Show the reasons with every alarm* (@sec-example), and skip those that rest on the profile.
+- *Read the barely active users and one-day visitors as a group, not one by one.* Most were seen too briefly to judge a single user, but many of them together are a hint about the first days in the application.
 
 == What went wrong, and what we learned <sec-attempts>
 
@@ -608,15 +619,16 @@ No method and no measure was best at everything. @tab-tradeoffs lists the trade-
   columns: (1fr, 1.5fr, 1.35fr), label: <tab-attempts>, caption: [Attempts that failed or were replaced.],
   head[Attempt][What went wrong][What we did],
   [Tuning every method on churn], [The project answered "who will leave?" instead of "who is unusual?", and the label decided which method looked best.], [Label-free rules and tests, fixed before the final run.],
-  [Features from the whole of March], [They contained the renewal itself. The Isolation Forest's PR-AUC on churn would be #f(val("leaky", methods.iforest, "leaky PR-AUC")) instead of #f(main("iforest", "PR-AUC")) (@fig-leak).], [Only facts known in time (@sec-leak).],
+  [Features from the whole of March], [They contained the renewal itself. The Isolation Forest's PR-AUC on churn would be #f(val("leaky", methods.iforest, "leaky PR-AUC")) instead of #f(main("iforest", "PR-AUC")).], [Only facts known in time (@sec-leak).],
   [Imputing before scaling], [Age stayed in years and dominated all distances.], [Scale first, then impute (@sec-prep).],
   [Planting only extreme anomalies], [Every method did well, so the test hardly told them apart.], [Five strengths and OC curves.],
   [Soft-boundary Deep SVDD], [It was meant to stop the shrinking; stability stayed low (#f(calc.min(..st("search_svdd").slice(3).map(r => r.stability)))–#f(calc.max(..st("search_svdd").slice(3).map(r => r.stability)))).], [Kept in the search; the rule chose the simpler objective.],
+  [Settings tuned on churn, PCA with SPE only], [It matched churn better (PR-AUC #f(N.earlier.at("PR-AUC").at("PCA (SPE)"), d: 3) against #pr("pca")), but answered the other question.], [Not used.],
   [The database's own random sample], [It contained 25% churners instead of 9%.], [Sampling by a hash of the user ID, with an automatic check.],
 )
 
-*What we learned:*
-- *A label that is available is not automatically the right one.* Our earlier versions were tuned on churn because it was there. It measures who leaves, and that is mostly decided by the contract.
+#block(sticky: true)[*What we learned:*]
+- *A label that is available is not automatically the right one.* Our earlier versions were tuned on churn because it was there. It measures who leaves, which is a different question.
 - *Check when each value became known.* The high scores made us suspicious, but only the transaction dates showed that the renewal was inside the features.
 - *A setting at the end of its search range needs a second look.* So does a test that every method passes: our first planted anomalies were too extreme to separate the methods.
 - *Look at who is flagged before believing a score.* The z-score is the most stable method, and most of its alarms are rare cities.
@@ -625,18 +637,18 @@ No method and no measure was best at everything. @tab-tradeoffs lists the trade-
 
 - *There is no true list of anomalies.* The three tests are indirect evidence, and each has a bias (@sec-trust).
 - *We knew the earlier churn results* when we wrote the rules, on the same users. The rules are standard or shared by several methods, but they were not written blind.
-- *LOF's first place has conditions.* It depends on where our search for $k$ ended (@tab-lofk), on the Euclidean or Manhattan distance, and on having barely observed users in the data (@sec-robust). We found this after the final run. A better rule for $k$ would also check the power on planted anomalies, and a better design would analyse barely observed users separately from the start.
+- *LOF's first place has conditions.* It depends on where our search for $k$ ended (@sec-decision), on the Euclidean or Manhattan distance, and on having barely observed users in the data (@sec-robust). We found this after the final run, and the limit of five active days was set then, too. A better rule for $k$ would also check the power on planted anomalies, and a better design would analyse barely observed users separately from the start.
 - *A short window.* Listening is observed for a median of #f(S.observed_days, d: 0) days in one month; seasonal effects and slow changes are invisible.
 - *Subsamples.* kNN, LOF, DBSCAN, the GMM and the One-Class SVM are fitted on part of the training users.
 
 == Conclusion
 
-Unusual subscribers can be found, described in plain words and checked without a label. For one list over all users, our rule chose LOF with a moderate neighbourhood, ahead of two neural networks. For the users KKBox could act on, those with at least five active days, PCA did better. Tuning on churn, the label that was easiest to use, would have led us to a different detector, because it answers a different question.
+Unusual subscribers can be found, described in plain words and checked without a label. Tuning on churn, the label that was easiest to use, would have answered a different question.
 What we would keep for the next project is the procedure: fix the rules first, judge the detectors by several tests with different weaknesses, and then change the main choices one at a time to see whether the answer survives. We did not vary all of them, for example the two clusters of the removal test or the planted kinds.
 
 #heading(numbering: none)[References]
-#set text(size: 8.4pt)
-#set par(leading: 0.45em, spacing: 0.55em)
+#set text(size: 8pt)
+#set par(leading: 0.42em, spacing: 0.5em)
 #bibliography("references.yml", title: none, style: "ieee")
 #set text(size: 10.4pt)
 #set par(leading: 0.6em, spacing: 0.85em)
@@ -646,20 +658,19 @@ What we would keep for the next project is the procedure: fix the rules first, j
 = Reproducibility
 
 The code is in the accompanying notebook, `anomaly_detection.ipynb`, and in the Python package `src/`, at #link("https://github.com/flamingkraken/Anomaly_Detection_Final_Project"). All results come from one run of the whole notebook on Kaggle (commit #raw(S.run), seed 42) on the
-original competition data. The rules were committed earlier the same day, before that run (`PLAN.md`, commit `77fff3e`). The figures are images of that run, some of them cropped, or are drawn from its result tables; the numbers in the text and tables are read by a script from its outputs. The exceptions are the churn-tuned PR-AUC quoted in @sec-churn (an earlier run, commit #raw(N.earlier.run)), @tab-lofk (a later check, `kaggle/lof_check` in the repository), @fig-robust, @tab-lofkinds and the numbers quoted with them (three later runs of `kaggle/robustness`, commit `76f74eb`, read in `robustness.ipynb`) and the churn rate of the discarded database sample.
+original competition data. The rules were committed earlier the same day, before that run (`PLAN.md`, commit `77fff3e`). The figures are images of that run, some of them cropped, or are drawn from its result tables; the numbers in the text and tables are read by a script from its outputs. The exceptions are the churn-tuned PR-AUC quoted in @tab-attempts (an earlier run, commit #raw(N.earlier.run)), the check of larger $k$ in @sec-decision (a later run, `kaggle/lof_check` in the repository), @fig-robust, @tab-pcakinds, @fig-example and the numbers quoted with them (later runs of `kaggle/robustness`, commits `76f74eb` and `f892d87`, read in `robustness.ipynb`) and the churn rate of the discarded database sample.
 In line with the competition rules, neither the data nor any user ID is included.
 
 *Random seeds.* The Isolation Forest, the GMM and both networks depend on the seed; their final models average three. The networks run on one thread in double precision, but can still differ slightly between processors.
 
-#pagebreak(weak: true)
 = Complete search tables
 
 #let gridtable(title, cols, rows) = block(breakable: false, width: 100%)[
-  #set text(size: 7.6pt)
+  #set text(size: 7pt)
   #set par(justify: false)
   *#title*
   #v(-0.4em)
-  #table(columns: cols, inset: (x: 4pt, y: 1.9pt), align: (left,) + (center,) * 12, stroke: (x, y) => (bottom: 0.4pt + luma(200)), ..rows)
+  #table(columns: cols, inset: (x: 2.5pt, y: 1.7pt), align: (left,) + (center,) * 12, stroke: (x, y) => (bottom: 0.4pt + luma(200)), ..rows)
 ]
 #let b(r, x) = if r.chosen [*#x*] else [#x]
 #let stabtable(title, tab, name) = gridtable(title, (1fr, auto, auto), (
@@ -670,7 +681,7 @@ Chosen settings in bold. Stability is the mean Jaccard overlap of the top 5% of 
   #stabtable("Robust z-score", "search_mad", r => r.agg.replace("top3", "mean of top 3").replace("max", "maximum"))
   #stabtable("kNN distance (k)", "search_knn", r => str(r.n_neighbors))
   #stabtable("LOF (k)", "search_lof", r => int(r.n_neighbors))
-  #stabtable("Isolation Forest", "search_if", r => int(r.n_estimators) + " trees, " + int(r.max_samples) + " users")
+  #stabtable("Isolation Forest (trees / users per tree)", "search_if", r => int(r.n_estimators) + " / " + int(r.max_samples))
   #stabtable([One-Class SVM ($gamma$ × default, $nu$ = 5%)], "search_svm", r => str(r.gamma_scale))
   #stabtable("Deep SVDD (objective, output size)", "search_svdd", r => r.objective + ", " + str(r.rep_dim))
   #stabtable("PCA (variance kept; fixed rule: 90%)", "search_pca", r => pc(r.n_components))

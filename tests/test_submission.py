@@ -64,6 +64,6 @@ def test_robustness_notebook_is_executed_and_clean():
     assert [c["execution_count"] for c in cells] == list(range(1, len(cells) + 1))
     text = json.dumps([c["outputs"] for c in cells])
     assert '"output_type": "error"' not in text
-    for path in bs.ROBUSTNESS[2:]:
+    for path in bs.ROBUSTNESS[1:]:
         text += (bs.ROOT / path).read_text(encoding="utf-8")
     assert "msno" not in text

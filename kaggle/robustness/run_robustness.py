@@ -5,7 +5,10 @@ One scenario per run (environment variable ``SCENARIO``):
 * ``baseline``  the final setup, plus the whole range of k for LOF and kNN distance (the churn-tuned version of the
   project had searched LOF up to k = 6,400), and both methods with other distances;
 * ``behaviour`` the profile inputs (age, city, registration channel, gender, tenure) are left out;
-* ``active5``   only users with at least five active days, before the split statistics are learned.
+* ``active5``   only users with at least five active days, before the split statistics are learned (any other limit
+  works the same way: ``active3``, ``active7``, ``active10``).
+
+``run_pca_list.py`` describes whom PCA flags among those users.
 
 Every candidate gets the raw results of the three label-free tests at several alarm rates, also on random 80%
 subsamples of the test users, so that any ranking can be recomputed from the output. Churn is used only at the end, to
@@ -116,13 +119,18 @@ def describe(raw: pd.DataFrame, flagged: np.ndarray) -> dict:
     }
 
 
-def kinds_of(raw: pd.DataFrame, X: np.ndarray, flagged: np.ndarray) -> dict:
-    """K-means on the flagged users (k = 2 to 8 by silhouette, and the best k of 4 to 8), described by aggregates."""
+def group_flagged(X: np.ndarray, flagged: np.ndarray) -> tuple[pd.DataFrame, np.ndarray]:
+    """K-means on the flagged users: silhouette for k = 2 to 8, and the labels at the best k of 4 to 8."""
     ks = A.kmeans_silhouette(X[flagged], range(2, min(9, int(flagged.sum()))), seed=SEED)
     fine = ks[ks["k"] >= min(4, ks["k"].max())]
     k = int(fine.loc[fine["silhouette"].idxmax(), "k"])
-    labels = A.relabel_by_size(KMeans(n_clusters=k, n_init=10, random_state=SEED).fit(X[flagged]).labels_)
-    pos = np.flatnonzero(flagged)
+    return ks, A.relabel_by_size(KMeans(n_clusters=k, n_init=10, random_state=SEED).fit(X[flagged]).labels_)
+
+
+def kinds_of(raw: pd.DataFrame, X: np.ndarray, flagged: np.ndarray) -> dict:
+    """The groups of flagged users (see ``group_flagged``), described by aggregates."""
+    ks, labels = group_flagged(X, flagged)
+    pos, k = np.flatnonzero(flagged), int(labels.max()) + 1
     groups = []
     for c in range(k):
         mask = np.zeros(len(raw), bool)
@@ -152,8 +160,9 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     df = prepare()
     splits = P.make_splits(df, seed=SEED)
-    if SCENARIO == "active5":
-        splits = tuple(i[df.loc[i, "days_active"].to_numpy() >= 5] for i in splits)
+    if SCENARIO.startswith("active"):
+        limit = int(SCENARIO.removeprefix("active"))
+        splits = tuple(i[df.loc[i, "days_active"].to_numpy() >= limit] for i in splits)
     idx_train, _, idx_test = splits
     pre = P.build_preprocessor().fit(df.loc[idx_train])
     names = pre.get_feature_names_out()

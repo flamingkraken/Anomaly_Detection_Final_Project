@@ -10,7 +10,7 @@ Data: [WSDM — KKBox's Churn Prediction Challenge](https://www.kaggle.com/c/kkb
 
 ## Repository layout
 The submitted ZIP holds the report (`report.pdf`), the two executed notebooks with the stored robustness results, `src/`,
-the data scripts, the script of the robustness runs and the setup files. Everything else below is only in the
+the data scripts, the scripts of the robustness runs and the setup files. Everything else below is only in the
 [repository](https://github.com/flamingkraken/Anomaly_Detection_Final_Project).
 
 ```
@@ -26,7 +26,8 @@ src/robustness.py                   the decision with one choice changed at a ti
 src/export.py                       writes the result tables of a run as JSON for the report
 src/deep.py                         PyTorch autoencoder and Deep SVDD
 src/evaluation.py                   shared metrics and plots (ROC/PR, precision@k, confusion matrix, silhouette)
-notebooks/robustness.ipynb          the decision repeated with other choices, read from notebooks/robustness/*.json
+notebooks/robustness.ipynb          the decision repeated with other choices, and the users PCA flags among the
+                                    well-observed ones and why; read from notebooks/robustness/*.json
 kaggle/robustness/                  Kaggle kernel of those robustness runs
 kaggle/unsupervised/                Kaggle kernel that runs the notebook on the real data (data never leaves Kaggle)
 tests/                              pytest suite on synthetic data (`pytest`, `pytest -m slow` runs the notebook)
@@ -97,5 +98,5 @@ python report/build_report.py                                    # report.typ ->
 ```
 
 ## Status
-Final run: `a09b21f`; robustness runs: `76f74eb`. The report is `report/report.pdf`. `python scripts/build_submission.py <run folder> <output.zip>`
+Final run: `a09b21f`; robustness runs: `76f74eb` and `f892d87`. The report is `report/report.pdf`. `python scripts/build_submission.py <run folder> <output.zip>`
 builds the ZIP to submit.

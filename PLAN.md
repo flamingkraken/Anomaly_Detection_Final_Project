@@ -63,6 +63,10 @@ would have chosen it, LOF would be ninth and kNN distance first. The chosen k st
 with k below 1,600 or at 6,400, with a Mahalanobis-type distance, or when users with fewer than five active days are left out
 (PCA then wins clearly). The report says this in 6.5: LOF is the rule's choice for one
 list over all users; for users with five or more active days PCA decides, and with fewer days KKBox should wait.
+**Whom we would check (27.12, `kaggle/robustness`, commit `f892d87`).** The limit of five days hardly matters: PCA is also clearly
+first with 3, 7 and 10 days. Its list (top 5% of the users with at least five active days) holds irregular payers, long prepaid plans,
+heavy listeners and skippers; two thirds fall into the two payment groups. The PCA score splits into one part per input, which gives the
+reasons of every alarm; a third of the score comes from the profile, so the reasons must be read before acting (report, section 7).
 The stages and findings below describe the earlier, churn-tuned version (run `fcc63a3`).
 
 ## Workflow for every stage
