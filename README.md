@@ -9,8 +9,9 @@ secondary check at the end.
 Data: [WSDM — KKBox's Churn Prediction Challenge](https://www.kaggle.com/c/kkbox-churn-prediction-challenge), v2 files.
 
 ## Repository layout
-The submitted ZIP holds the report (`report.pdf`), the executed notebook, `src/`, the two data scripts and the setup
-files. Everything else below is only in the [repository](https://github.com/flamingkraken/Anomaly_Detection_Final_Project).
+The submitted ZIP holds the report (`report.pdf`), the two executed notebooks with the stored robustness results, `src/`,
+the data scripts, the script of the robustness runs and the setup files. Everything else below is only in the
+[repository](https://github.com/flamingkraken/Anomaly_Detection_Final_Project).
 
 ```
 notebooks/anomaly_detection.ipynb   main notebook (all tasks, in report order)
@@ -21,10 +22,13 @@ src/detectors.py                    robust z-score, kNN distance, LOF, DBSCAN, I
                                     PCA (SPE + T²): one fit/score interface
 src/labelfree.py                    choosing and judging detectors without labels (stability rule, removal test, ranking)
 src/analysis.py                     planted anomalies, agreement, kinds of anomaly, bootstrap, run times
+src/robustness.py                   the decision with one choice changed at a time (from the robustness runs)
 src/export.py                       writes the result tables of a run as JSON for the report
 src/deep.py                         PyTorch autoencoder and Deep SVDD
 src/evaluation.py                   shared metrics and plots (ROC/PR, precision@k, confusion matrix, silhouette)
-kaggle/unsupervised/                 Kaggle kernel that runs the notebook on the real data (data never leaves Kaggle)
+notebooks/robustness.ipynb          the decision repeated with other choices, read from notebooks/robustness/*.json
+kaggle/robustness/                  Kaggle kernel of those robustness runs
+kaggle/unsupervised/                Kaggle kernel that runs the notebook on the real data (data never leaves Kaggle)
 tests/                              pytest suite on synthetic data (`pytest`, `pytest -m slow` runs the notebook)
 scripts/download_data.py            downloads + extracts the v2 files from Kaggle into data/raw/
 scripts/make_sample_data.py         small SYNTHETIC dataset with the same columns, for testing only
@@ -87,10 +91,11 @@ from the output of the Kaggle run. `tests/test_report.py` checks that the statem
 settings, "best", "lowest", ...) agree with these numbers.
 ```bash
 python report/update_numbers.py <folder with the run's output>   # only after a new Kaggle run
-python report/make_graphs.py                                     # numbers.json -> graphs
+python report/update_robust.py                                   # notebooks/robustness/*.json -> robust.json
+python report/make_graphs.py                                     # numbers.json, robust.json -> graphs
 python report/build_report.py                                    # report.typ -> report.pdf
 ```
 
 ## Status
-Final run: `a09b21f`. The report is `report/report.pdf`. `python scripts/build_submission.py <run folder> <output.zip>`
+Final run: `a09b21f`; robustness runs: `76f74eb`. The report is `report/report.pdf`. `python scripts/build_submission.py <run folder> <output.zip>`
 builds the ZIP to submit.

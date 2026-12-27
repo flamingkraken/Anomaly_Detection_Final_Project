@@ -1,6 +1,7 @@
-"""Draw the summary graphs of the report from ``numbers.json`` (the outputs of the Kaggle run) into ``figures/``.
+"""Draw the summary graphs of the report from the results of the Kaggle runs into ``figures/``.
 
-No data is needed: every mark is a value of the run. Usage: ``python report/make_graphs.py``.
+No data is needed: every mark is a value in ``numbers.json`` (final run) or ``robust.json`` (robustness runs).
+Usage: ``python report/make_graphs.py``.
 """
 
 from __future__ import annotations
@@ -369,6 +370,71 @@ def leak(n: Numbers) -> Figure:
     return fig
 
 
+def confusion(n: Numbers) -> Figure:
+    """Confusion matrices for churn at a 5% alarm rate: our detector and the one that matches churn best."""
+    t = rows(n, "confusion")
+    fig, axes = plt.subplots(1, 2, figsize=(5.6, 1.75))
+    for ax, m in zip(axes, ("LOF", "PCA (SPE + T²)"), strict=True):
+        cells = [["TN", "FP"], ["FN", "TP"]]
+        for i, line in enumerate(cells):
+            for j, c in enumerate(line):
+                share = t[m][c] / sum(t[m][x] for x in line)  # share of the users of the true class
+                rgb = tuple(1 - (1 - v) * share for v in matplotlib.colors.to_rgb("#1f4e79"))
+                ax.add_patch(plt.Rectangle((j, i), 0.97, 0.94, color=rgb, lw=0))
+                ink = "white" if share > 0.6 else INK
+                text = f"{t[m][c]:,.0f}  ({pct(share)})"
+                ax.text(j + 0.485, i + 0.47, text, ha="center", va="center", fontsize=8, color=ink)
+        ax.set_xlim(0, 2)
+        ax.set_ylim(2, -0.02)
+        style(ax, f"{short(m)}: top 5% flagged", None)
+        ax.set_xticks([0.485, 1.485], ["not flagged", "flagged"])
+        ax.set_yticks([0.47, 1.47], ["stayed", "churned"])
+    return fig
+
+
+def robust(r: Numbers) -> Figure:
+    """The decision after one choice is changed: LOF's k (left) and everything else (right)."""
+    fig, (a, b) = plt.subplots(1, 2, figsize=(7.1, 2.9), width_ratios=(1, 1.25))
+    t = r["lof"]
+    a.plot(range(len(t)), [x["best other"] for x in t], color=GREY, lw=2, marker="o", ms=4, label="best other method")
+    a.plot(range(len(t)), [x["mean rank"] for x in t], color=BLUE, lw=2.2, marker="o", ms=4.5, label="LOF")
+    a.axvline([x["k"] for x in t].index(1600), color=MUTED, lw=0.9, ls=":")
+    a.text([x["k"] for x in t].index(1600) - 0.08, 7.2, "our k", ha="right", fontsize=7.2, color=MUTED)
+    a.set_xticks(range(len(t)), [f"{x['k']:,}" for x in t])
+    a.set_ylim(7.6, 0.8)
+    label(a, "k of LOF", "mean rank (1 = best)")
+    style(a, "LOF needs the right neighbourhood", "y")
+    a.legend(fontsize=7.4, frameon=False, loc="lower left")
+    names = {
+        "rate 0.05": "as decided",
+        "rate 0.01": "alarm rate 1%",
+        "rate 0.02": "alarm rate 2%",
+        "rate 0.1": "alarm rate 10%",
+        "manhattan": "Manhattan distance",
+        "behaviour": "no profile inputs",
+        "mahalanobis": "Mahalanobis distance",
+        "active5": "only users with\n5+ active days",
+    }
+    mark = {"LOF": BLUE, "PCA (SPE + T²)": ORANGE}
+    for i, k in enumerate(names):
+        ranks = r["choices"][k]["mean rank"]
+        for m in sorted(ranks, key=lambda m: m in mark):
+            b.scatter(
+                ranks[m], i, s=46 if m in mark else 20, color=mark.get(m, GREY), zorder=3 if m in mark else 2, lw=0
+            )
+    for m, c in mark.items():
+        b.scatter([], [], s=40, color=c, lw=0, label=short(m))
+    b.scatter([], [], s=20, color=GREY, lw=0, label="the other eight")
+    b.axhline(5.5, color=MUTED, lw=0.9, ls=":")
+    b.set_yticks(range(len(names)), list(names.values()))
+    b.set_ylim(len(names) - 0.4, -0.6)
+    b.set_xlim(0.8, 10.2)
+    label(b, "mean rank (1 = best)")
+    style(b, "Changing one other choice at a time")
+    b.legend(fontsize=7.2, frameon=False, loc="upper center", ncols=3, bbox_to_anchor=(0.45, -0.17), handletextpad=0.2)
+    return fig
+
+
 GRAPHS: dict[str, Callable[[Numbers], Figure]] = {
     "report_settings": settings,
     "report_removal": removal,
@@ -381,6 +447,7 @@ GRAPHS: dict[str, Callable[[Numbers], Figure]] = {
     "report_churn_groups": churn_groups,
     "report_signal": signal,
     "report_leak": leak,
+    "report_confusion": confusion,
 }
 
 
@@ -427,8 +494,9 @@ def main(folder: Path = ROOT / "figures") -> None:
     """Write every graph as an SVG file (vector graphics, identical in every build) and the picture of the maps."""
     numbers = json.loads((ROOT / "report" / "numbers.json").read_text(encoding="utf-8"))
     plt.rcParams.update({"font.family": "DejaVu Sans", "svg.hashsalt": "kkbox", "svg.fonttype": "path"})
-    for name, draw in GRAPHS.items():
-        fig = draw(numbers)
+    later = json.loads((ROOT / "report" / "robust.json").read_text(encoding="utf-8"))
+    figures = {name: draw(numbers) for name, draw in GRAPHS.items()} | {"report_robust": robust(later)}
+    for name, fig in figures.items():
         fig.tight_layout(pad=0.4, w_pad=1.4, h_pad=1.2)
         fig.savefig(folder / f"{name}.svg", metadata={"Date": None}, bbox_inches="tight", pad_inches=0.03)
         plt.close(fig)

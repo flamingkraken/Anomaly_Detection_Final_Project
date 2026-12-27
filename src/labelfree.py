@@ -203,6 +203,19 @@ def rank_methods(
     return out.sort_values(["mean rank", "seconds"], kind="stable")
 
 
+def rank_candidates(
+    rows: Iterable[Mapping[str, Any]], methods: Iterable[str], sample: str = "all", frac: float = 0.05
+) -> pd.DataFrame:
+    """The decision among ``methods`` from stored test results (``kaggle/robustness``), without any new fit.
+
+    ``rows`` holds one record per candidate, sample of test users and alarm rate, with the keys "power", "stability" and
+    the gain over random removal for every index of ``INDICES``.
+    """
+    table = pd.DataFrame(list(rows))
+    table = table[(table["sample"] == sample) & np.isclose(table["frac"], frac)].set_index("method").loc[list(methods)]
+    return rank_methods(table[list(INDICES)], table["power"], table["stability"])
+
+
 def explained_variance(X: np.ndarray, X_hat: np.ndarray, mean: np.ndarray) -> float:
     """Share of the variance of ``X`` around the training ``mean`` that a reconstruction ``X_hat`` explains."""
     return float(1 - ((X - X_hat) ** 2).sum() / ((X - mean) ** 2).sum())

@@ -1,0 +1,529 @@
+{
+ "inputs": {
+  "behaviour": 22,
+  "all": 49
+ },
+ "active5 test users": 20148,
+ "choices": {
+  "rate 0.01": {
+   "first": [
+    "LOF"
+   ],
+   "LOF place": 1,
+   "mean rank": {
+    "LOF": 2.0,
+    "GMM": 4.0,
+    "Robust z-score (MAD)": 4.333333333333333,
+    "PCA (SPE + T²)": 4.833333333333333,
+    "kNN distance": 5.0,
+    "DBSCAN": 5.666666666666667,
+    "One-Class SVM": 6.166666666666667,
+    "Autoencoder": 6.5,
+    "Deep SVDD": 7.833333333333333,
+    "Isolation Forest": 8.666666666666666
+   }
+  },
+  "rate 0.02": {
+   "first": [
+    "LOF"
+   ],
+   "LOF place": 1,
+   "mean rank": {
+    "LOF": 1.6666666666666667,
+    "kNN distance": 3.3333333333333335,
+    "PCA (SPE + T²)": 3.8333333333333335,
+    "GMM": 4.333333333333333,
+    "One-Class SVM": 5.166666666666667,
+    "DBSCAN": 5.666666666666667,
+    "Autoencoder": 6.333333333333333,
+    "Robust z-score (MAD)": 7.166666666666667,
+    "Isolation Forest": 8.333333333333334,
+    "Deep SVDD": 9.166666666666666
+   }
+  },
+  "rate 0.05": {
+   "first": [
+    "LOF"
+   ],
+   "LOF place": 1,
+   "mean rank": {
+    "LOF": 2.0,
+    "kNN distance": 3.3333333333333335,
+    "GMM": 4.0,
+    "One-Class SVM": 4.833333333333333,
+    "PCA (SPE + T²)": 5.166666666666667,
+    "DBSCAN": 5.666666666666667,
+    "Robust z-score (MAD)": 6.333333333333333,
+    "Autoencoder": 6.5,
+    "Deep SVDD": 8.5,
+    "Isolation Forest": 8.666666666666666
+   }
+  },
+  "rate 0.1": {
+   "first": [
+    "LOF"
+   ],
+   "LOF place": 1,
+   "mean rank": {
+    "LOF": 2.0,
+    "kNN distance": 4.0,
+    "GMM": 4.0,
+    "DBSCAN": 5.333333333333333,
+    "PCA (SPE + T²)": 5.333333333333333,
+    "One-Class SVM": 6.166666666666667,
+    "Deep SVDD": 6.5,
+    "Robust z-score (MAD)": 6.666666666666667,
+    "Autoencoder": 7.0,
+    "Isolation Forest": 8.0
+   }
+  },
+  "manhattan": {
+   "first": [
+    "LOF"
+   ],
+   "LOF place": 1,
+   "mean rank": {
+    "LOF": 2.0,
+    "kNN distance": 3.6666666666666665,
+    "GMM": 3.6666666666666665,
+    "One-Class SVM": 4.833333333333333,
+    "PCA (SPE + T²)": 5.0,
+    "DBSCAN": 5.666666666666667,
+    "Robust z-score (MAD)": 6.333333333333333,
+    "Autoencoder": 6.5,
+    "Isolation Forest": 8.666666666666666,
+    "Deep SVDD": 8.666666666666666
+   }
+  },
+  "mahalanobis": {
+   "first": [
+    "GMM",
+    "One-Class SVM"
+   ],
+   "LOF place": 4,
+   "mean rank": {
+    "GMM": 3.6666666666666665,
+    "One-Class SVM": 3.6666666666666665,
+    "PCA (SPE + T²)": 4.0,
+    "LOF": 4.333333333333333,
+    "DBSCAN": 4.666666666666667,
+    "Autoencoder": 5.333333333333333,
+    "Robust z-score (MAD)": 6.0,
+    "Deep SVDD": 7.333333333333333,
+    "kNN distance": 7.666666666666667,
+    "Isolation Forest": 8.333333333333334
+   }
+  },
+  "behaviour": {
+   "first": [
+    "LOF"
+   ],
+   "LOF place": 1,
+   "mean rank": {
+    "LOF": 3.0,
+    "GMM": 4.0,
+    "kNN distance": 4.333333333333333,
+    "One-Class SVM": 5.666666666666667,
+    "PCA (SPE + T²)": 5.833333333333333,
+    "Autoencoder": 5.833333333333333,
+    "DBSCAN": 6.0,
+    "Deep SVDD": 6.166666666666667,
+    "Robust z-score (MAD)": 6.5,
+    "Isolation Forest": 7.666666666666667
+   }
+  },
+  "active5": {
+   "first": [
+    "PCA (SPE + T²)"
+   ],
+   "LOF place": 3,
+   "mean rank": {
+    "PCA (SPE + T²)": 1.6666666666666667,
+    "kNN distance": 4.0,
+    "LOF": 4.333333333333333,
+    "Autoencoder": 4.666666666666667,
+    "GMM": 5.0,
+    "One-Class SVM": 5.666666666666667,
+    "Deep SVDD": 6.0,
+    "DBSCAN": 7.333333333333333,
+    "Robust z-score (MAD)": 8.0,
+    "Isolation Forest": 8.333333333333334
+   }
+  }
+ },
+ "resamples won": 10,
+ "lof": [
+  {
+   "k": 100,
+   "mean rank": 4.5,
+   "place": 3,
+   "best other": 2.3333333333333335,
+   "first": [
+    "kNN distance"
+   ],
+   "power": 0.482761,
+   "stability": 0.714477
+  },
+  {
+   "k": 200,
+   "mean rank": 3.6666666666666665,
+   "place": 2,
+   "best other": 2.6666666666666665,
+   "first": [
+    "kNN distance"
+   ],
+   "power": 0.501127,
+   "stability": 0.76946
+  },
+  {
+   "k": 400,
+   "mean rank": 3.3333333333333335,
+   "place": 2,
+   "best other": 3.0,
+   "first": [
+    "kNN distance"
+   ],
+   "power": 0.527099,
+   "stability": 0.829451
+  },
+  {
+   "k": 800,
+   "mean rank": 3.0,
+   "place": 1,
+   "best other": 3.0,
+   "first": [
+    "kNN distance",
+    "LOF k=800"
+   ],
+   "power": 0.538592,
+   "stability": 0.878821
+  },
+  {
+   "k": 1600,
+   "mean rank": 2.0,
+   "place": 1,
+   "best other": 3.3333333333333335,
+   "first": [
+    "LOF"
+   ],
+   "power": 0.537803,
+   "stability": 0.926766
+  },
+  {
+   "k": 3200,
+   "mean rank": 2.0,
+   "place": 1,
+   "best other": 3.5,
+   "first": [
+    "LOF k=3200"
+   ],
+   "power": 0.519718,
+   "stability": 0.91611
+  },
+  {
+   "k": 6400,
+   "mean rank": 6.666666666666667,
+   "place": 8,
+   "best other": 2.6666666666666665,
+   "first": [
+    "kNN distance"
+   ],
+   "power": 0.343324,
+   "stability": 0.971489
+  }
+ ],
+ "knn": [
+  {
+   "k": 10,
+   "mean rank": 4.0,
+   "place": 2,
+   "best other": 2.0,
+   "first": [
+    "LOF"
+   ],
+   "power": 0.527718,
+   "stability": 0.755911
+  },
+  {
+   "k": 20,
+   "mean rank": 4.0,
+   "place": 2,
+   "best other": 2.0,
+   "first": [
+    "LOF"
+   ],
+   "power": 0.525239,
+   "stability": 0.802793
+  },
+  {
+   "k": 50,
+   "mean rank": 4.166666666666667,
+   "place": 3,
+   "best other": 2.0,
+   "first": [
+    "LOF"
+   ],
+   "power": 0.518817,
+   "stability": 0.868456
+  },
+  {
+   "k": 100,
+   "mean rank": 3.3333333333333335,
+   "place": 2,
+   "best other": 2.0,
+   "first": [
+    "LOF"
+   ],
+   "power": 0.513239,
+   "stability": 0.910437
+  },
+  {
+   "k": 200,
+   "mean rank": 3.0,
+   "place": 2,
+   "best other": 2.3333333333333335,
+   "first": [
+    "LOF"
+   ],
+   "power": 0.506141,
+   "stability": 0.934596
+  },
+  {
+   "k": 400,
+   "mean rank": 3.0,
+   "place": 2,
+   "best other": 2.3333333333333335,
+   "first": [
+    "LOF"
+   ],
+   "power": 0.492732,
+   "stability": 0.942915
+  },
+  {
+   "k": 800,
+   "mean rank": 4.0,
+   "place": 2,
+   "best other": 2.3333333333333335,
+   "first": [
+    "LOF"
+   ],
+   "power": 0.474761,
+   "stability": 0.95399
+  },
+  {
+   "k": 1600,
+   "mean rank": 5.666666666666667,
+   "place": 6,
+   "best other": 2.3333333333333335,
+   "first": [
+    "LOF"
+   ],
+   "power": 0.435549,
+   "stability": 0.962015
+  },
+  {
+   "k": 3200,
+   "mean rank": 6.666666666666667,
+   "place": 8,
+   "best other": 2.3333333333333335,
+   "first": [
+    "LOF"
+   ],
+   "power": 0.357296,
+   "stability": 0.967869
+  }
+ ],
+ "svdd power": 0.466366,
+ "overlap with LOF": {
+  "k=100": 0.201345,
+  "k=3200": 0.605618,
+  "k=6400": 0.140918,
+  "manhattan": 0.499475,
+  "mahalanobis": 0.414151
+ },
+ "overlap consensus": {
+  "0.01": 0.232759,
+  "0.05": 0.297322
+ },
+ "groups": {
+  "LOF": {
+   "0.01": {
+    "one active day": 0.41958,
+    "skipper": 0.671329,
+    "very low activity": 0.552448,
+    "heavy day": 0.0909091,
+    "under 5 active days": 0.755245
+   },
+   "0.05": {
+    "one active day": 0.129461,
+    "skipper": 0.324003,
+    "very low activity": 0.257523,
+    "heavy day": 0.0496851,
+    "under 5 active days": 0.606018
+   }
+  },
+  "kNN distance": {
+   "0.01": {
+    "one active day": 0.548951,
+    "skipper": 0.534965,
+    "very low activity": 0.506993,
+    "heavy day": 0.0664336,
+    "under 5 active days": 0.84965
+   },
+   "0.05": {
+    "one active day": 0.457663,
+    "skipper": 0.279916,
+    "very low activity": 0.256123,
+    "heavy day": 0.0405878,
+    "under 5 active days": 0.740378
+   }
+  },
+  "PCA (SPE + T²)": {
+   "0.01": {
+    "one active day": 0.48951,
+    "skipper": 0.346154,
+    "very low activity": 0.381119,
+    "heavy day": 0.0909091,
+    "under 5 active days": 0.643357
+   },
+   "0.05": {
+    "one active day": 0.350595,
+    "skipper": 0.153254,
+    "very low activity": 0.186144,
+    "heavy day": 0.0440868,
+    "under 5 active days": 0.538139
+   }
+  },
+  "LOF k=6400": {
+   "0.01": {
+    "one active day": 0.800699,
+    "skipper": 0.737762,
+    "very low activity": 0.674825,
+    "heavy day": 0.013986,
+    "under 5 active days": 0.951049
+   },
+   "0.05": {
+    "one active day": 0.879636,
+    "skipper": 0.260322,
+    "very low activity": 0.376487,
+    "heavy day": 0.0139958,
+    "under 5 active days": 0.963611
+   }
+  }
+ },
+ "lof kinds": [
+  {
+   "users": 486,
+   "churn": 0.302469,
+   "days_active": 11.0,
+   "active_ratio": 0.833333,
+   "mean_daily_secs": 10054.9,
+   "std_daily_secs": 6525.69,
+   "max_daily_secs": 24972.7,
+   "mean_daily_plays": 56.25,
+   "max_daily_plays": 133.5,
+   "cv_daily_plays": 0.706703,
+   "skip_ratio": 0.066611,
+   "completion_ratio": 0.876799,
+   "unique_ratio": 0.68455,
+   "secs_per_play": 209.021,
+   "n_heavy_days": 0.0,
+   "n_bad_secs_days": 0.0,
+   "n_transactions": 8.0,
+   "n_payment_methods": 1.0,
+   "last_plan_days": 30.0,
+   "tenure_days": 924.5,
+   "looping": 0.22428,
+   "heavy day": 0.146091,
+   "auto-renew off": 0.432099,
+   "long plan": 0.263374
+  },
+  {
+   "users": 418,
+   "churn": 0.227273,
+   "days_active": 3.0,
+   "active_ratio": 0.326666,
+   "mean_daily_secs": 1860.37,
+   "std_daily_secs": 688.009,
+   "max_daily_secs": 3037.63,
+   "mean_daily_plays": 8.66667,
+   "max_daily_plays": 14.0,
+   "cv_daily_plays": 0.508058,
+   "skip_ratio": 0.090909,
+   "completion_ratio": 0.784609,
+   "unique_ratio": 0.818182,
+   "secs_per_play": 208.608,
+   "n_heavy_days": 0.0,
+   "n_bad_secs_days": 0.0,
+   "n_transactions": 11.0,
+   "n_payment_methods": 1.0,
+   "last_plan_days": 30.0,
+   "tenure_days": 1009.5,
+   "looping": 0.133971,
+   "heavy day": 0.0,
+   "auto-renew off": 0.287081,
+   "long plan": 0.15311
+  },
+  {
+   "users": 339,
+   "churn": 0.0973451,
+   "days_active": 3.0,
+   "active_ratio": 0.2,
+   "mean_daily_secs": 891.241,
+   "std_daily_secs": 439.735,
+   "max_daily_secs": 1363.29,
+   "mean_daily_plays": 13.087,
+   "max_daily_plays": 25.0,
+   "cv_daily_plays": 0.754983,
+   "skip_ratio": 0.666667,
+   "completion_ratio": 0.161491,
+   "unique_ratio": 0.877732,
+   "secs_per_play": 68.2087,
+   "n_heavy_days": 0.0,
+   "n_bad_secs_days": 0.0,
+   "n_transactions": 12.0,
+   "n_payment_methods": 1.0,
+   "last_plan_days": 30.0,
+   "tenure_days": 587.0,
+   "looping": 0.0117994,
+   "heavy day": 0.0,
+   "auto-renew off": 0.159292,
+   "long plan": 0.0471976
+  },
+  {
+   "users": 186,
+   "churn": 0.0806452,
+   "days_active": 1.0,
+   "active_ratio": 0.063508,
+   "mean_daily_secs": 67.6545,
+   "std_daily_secs": 0.0,
+   "max_daily_secs": 68.187,
+   "mean_daily_plays": 3.0,
+   "max_daily_plays": 3.0,
+   "cv_daily_plays": 0.0,
+   "skip_ratio": 1.0,
+   "completion_ratio": 0.0,
+   "unique_ratio": 1.0,
+   "secs_per_play": 25.3739,
+   "n_heavy_days": 0.0,
+   "n_bad_secs_days": 0.0,
+   "n_transactions": 13.5,
+   "n_payment_methods": 1.0,
+   "last_plan_days": 30.0,
+   "tenure_days": 531.5,
+   "looping": 0.0268817,
+   "heavy day": 0.0,
+   "auto-renew off": 0.0860215,
+   "long plan": 0.0322581
+  }
+ ],
+ "lof kinds silhouette": {
+  "2": 0.349695,
+  "3": 0.252525,
+  "4": 0.207418,
+  "5": 0.204936,
+  "6": 0.190502,
+  "7": 0.170135,
+  "8": 0.168213
+ }
+}

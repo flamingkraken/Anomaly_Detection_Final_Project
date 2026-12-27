@@ -55,4 +55,15 @@ def test_zip_holds_what_the_install_needs(tmp_path):
     (tmp_path / "executed.ipynb").write_text(json.dumps(source), encoding="utf-8")
     bs.main(str(tmp_path), str(tmp_path / "out.zip"))
     names = set(zipfile.ZipFile(tmp_path / "out.zip").namelist())
-    assert {"report.pdf", "notebooks/anomaly_detection.ipynb", "src/features.py", *bs.EXTRA} <= names
+    assert {"report.pdf", "notebooks/anomaly_detection.ipynb", "src/features.py", *bs.EXTRA, *bs.ROBUSTNESS} <= names
+
+
+def test_robustness_notebook_is_executed_and_clean():
+    notebook = json.loads((bs.ROOT / bs.ROBUSTNESS[0]).read_text(encoding="utf-8"))
+    cells = [c for c in notebook["cells"] if c["cell_type"] == "code"]
+    assert [c["execution_count"] for c in cells] == list(range(1, len(cells) + 1))
+    text = json.dumps([c["outputs"] for c in cells])
+    assert '"output_type": "error"' not in text
+    for path in bs.ROBUSTNESS[2:]:
+        text += (bs.ROOT / path).read_text(encoding="utf-8")
+    assert "msno" not in text
