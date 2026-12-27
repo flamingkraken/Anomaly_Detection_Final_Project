@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 REPO = "https://github.com/flamingkraken/anomaly_detection_final_project"
-BRANCH = os.environ.get("KKBOX_BRANCH", "soft-boundary-svdd")  # back to "main" before merging
+BRANCH = os.environ.get("KKBOX_BRANCH", "soft-boundary-svdd")  # the last version this script fits
 WORK = Path("/kaggle/working")
 TMP = Path("/tmp/kkbox")  # outside /kaggle/working, so the competition data is never part of the kernel output
 CODE = TMP / "code"
