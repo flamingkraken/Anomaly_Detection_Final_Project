@@ -10,12 +10,23 @@ import json
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from . import labelfree as L
+from .analysis import wilson_interval
 
 LOF, KNN, PCA = "LOF", "kNN distance", "PCA (SPE + T²)"
 LOF_K, KNN_K = [100, 200, 400, 800, 1600, 3200, 6400], [10, 20, 50, 100, 200, 400, 800, 1600, 3200]
+
+
+GROUPS = (LOF, f"{LOF} k=3200", f"{LOF} k=6400", KNN, PCA, "GMM", "Autoencoder", "Robust z-score (MAD)")
+
+
+def churn_interval(share: float, users: int) -> list[float]:
+    """95% Wilson interval of a churn rate."""
+    low, high = wilson_interval(np.array([round(share * users)]), np.array([users]))
+    return [float(low[0]), float(high[0])]
 
 
 def load(folder: Path, name: str) -> dict[str, Any]:
@@ -88,6 +99,8 @@ def build(folder: Path) -> dict[str, Any]:
     for name in ("manhattan", "mahalanobis"):
         swap = {m: f"{m} {name}" for m in (LOF, KNN)}
         choices[name] = summary(L.rank_candidates(base["rows"], ten(base, swap)))
+        alone = {LOF: swap[LOF]}  # the other distance for LOF only
+        choices[f"{name}, LOF only"] = summary(L.rank_candidates(base["rows"], ten(base, alone)))
     choices["behaviour"] = summary(L.rank_candidates(behaviour["rows"], ten(behaviour)))
     choices["active5"] = summary(L.rank_candidates(active["rows"], ten(active)))
     kinds = base["kinds"][LOF]["groups"]
@@ -105,15 +118,24 @@ def build(folder: Path) -> dict[str, Any]:
         "resamples won": resampled.count(LOF),
         "lof": sweep(base, LOF, LOF_K),
         "knn": sweep(base, KNN, KNN_K),
-        "svdd power": rerun.loc["Deep SVDD", "power (mean share caught)"],
+        "svdd": {
+            "power": rerun.loc["Deep SVDD", "power (mean share caught)"],
+            "power place": int(rerun.loc["Deep SVDD", "rank: power"]),
+        },
         "overlap with LOF": {
             m: base["overlap"]["0.05"][LOF][f"{LOF} {m}"]
             for m in ("k=100", "k=3200", "k=6400", "manhattan", "mahalanobis")
         },
         "overlap consensus": {f: base["overlap"][f][LOF]["consensus"] for f in ("0.01", "0.05")},
-        "groups": {m: {f: group(base, m, f) for f in ("0.01", "0.05")} for m in (LOF, KNN, PCA, f"{LOF} k=6400")},
+        "groups": {m: {f: group(base, m, f) for f in ("0.01", "0.05")} for m in GROUPS},
         "lof kinds": [
-            {"users": g["users"], "churn": g["churn"], **g["median"], **{k: g["signs"][v] for k, v in signs.items()}}
+            {
+                "users": g["users"],
+                "churn": g["churn"],
+                "churn 95%": churn_interval(g["churn"], g["users"]),
+                **g["median"],
+                **{k: g["signs"][v] for k, v in signs.items()},
+            }
             for g in kinds
         ],
         "lof kinds silhouette": base["kinds"][LOF]["silhouette"],

@@ -224,8 +224,15 @@ def main() -> None:
         sets = {m: threshold_top_frac(s, f).astype(bool) for m, s in tops.items()}
         result["overlap"][str(f)] = {a: {b: L.jaccard(x, y) for b, y in sets.items()} for a, x in sets.items()}
     result["kinds"] = {
-        m: kinds_of(raw_te, X_te, threshold_top_frac(tops[m], f).astype(bool))
-        for m, f in (("LOF", 0.05), ("kNN distance", 0.05), ("GMM", 0.05), ("consensus", 0.05), ("consensus", 0.01))
+        name: kinds_of(raw_te, X_te, threshold_top_frac(tops[m], f).astype(bool))
+        for name, m, f in (
+            ("LOF", "LOF", 0.05),
+            ("kNN distance", "kNN distance", 0.05),
+            ("GMM", "GMM", 0.05),
+            # In the stored runs (76f74eb) both had the key "consensus", so those files hold only the top 1%.
+            ("consensus top 5%", "consensus", 0.05),
+            ("consensus", "consensus", 0.01),
+        )
     }
     path.write_text(json.dumps(result, indent=1, default=lambda x: x.item()) + "\n")
     print(f"done in {time.time() - t0:.0f}s", flush=True)

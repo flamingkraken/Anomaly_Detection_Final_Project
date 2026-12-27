@@ -212,8 +212,14 @@ def test_robustness_of_the_decision():
     first = c["mahalanobis"]["mean rank"]
     assert sorted(first, key=first.get)[:4] == ["GMM", "One-Class SVM", PCA, "LOF"]
     assert c["active5"]["first"] == [PCA] and c["active5"]["LOF place"] == 3
-    once = {m: g["0.05"]["one active day"] for m, g in r["groups"].items()}
-    assert once["LOF"] < once[PCA] / 2 < once["kNN distance"] / 2 and once["LOF k=6400"] > 0.8
+    assert c["mahalanobis, LOF only"]["first"] == ["kNN distance"] and c["mahalanobis, LOF only"]["LOF place"] == 6
+    assert c["manhattan, LOF only"]["first"] == ["LOF"] and r["svdd"]["power place"] == 8
+    once, few = ({m: g["0.05"][k] for m, g in r["groups"].items()} for k in ("one active day", "under 5 active days"))
+    assert once["LOF"] < once[PCA] and few["LOF"] > few[PCA]  # why the cause of LOF's win is not established
+    assert once["Autoencoder"] < once["LOF"] < once["LOF k=3200"]
+    low, high = zip(*(g["churn 95%"] for g in r["lof kinds"]), strict=True)
+    base = 0.0899  # churn rate of the test users
+    assert min(low[:2]) > base and max(low[2:]) < base < min(high[2:])
     skip = [g["skip_ratio"] for g in r["lof kinds"]]
     assert [g["days_active"] for g in r["lof kinds"]] == [11, 3, 3, 1] and skip[2] > 0.5 and skip[3] == 1
 

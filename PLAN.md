@@ -60,8 +60,9 @@ skippers, one-day visitors. On churn PCA is best (PR-AUC 0.249) and LOF eighth o
 would have chosen it, LOF would be ninth and kNN distance first. The chosen k stays 1,600; the report states this.
 **Robustness runs (27.12, `kaggle/robustness`, commit `76f74eb`).** They change no choice. LOF stays first at alarm rates
 1–10%, in 10 of 10 subsamples, with the Manhattan distance, for every k of kNN and without the profile inputs. It does not
-with k below 1,600 or at 6,400, with the Mahalanobis distance, or when users with fewer than five active days are left out
-(PCA then wins clearly). The report says this in 6.5 and recommends LOF for all users and PCA for well-observed ones.
+with k below 1,600 or at 6,400, with a Mahalanobis-type distance, or when users with fewer than five active days are left out
+(PCA then wins clearly). The report says this in 6.5: LOF is the rule's choice for one
+list over all users; for users with five or more active days PCA decides, and with fewer days KKBox should wait.
 The stages and findings below describe the earlier, churn-tuned version (run `fcc63a3`).
 
 ## Workflow for every stage

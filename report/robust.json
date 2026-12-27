@@ -95,6 +95,24 @@
     "Deep SVDD": 8.666666666666666
    }
   },
+  "manhattan, LOF only": {
+   "first": [
+    "LOF"
+   ],
+   "LOF place": 1,
+   "mean rank": {
+    "LOF": 2.3333333333333335,
+    "kNN distance": 3.0,
+    "GMM": 4.0,
+    "One-Class SVM": 5.0,
+    "PCA (SPE + T²)": 5.166666666666667,
+    "DBSCAN": 5.666666666666667,
+    "Robust z-score (MAD)": 6.333333333333333,
+    "Autoencoder": 6.333333333333333,
+    "Deep SVDD": 8.5,
+    "Isolation Forest": 8.666666666666666
+   }
+  },
   "mahalanobis": {
    "first": [
     "GMM",
@@ -112,6 +130,24 @@
     "Deep SVDD": 7.333333333333333,
     "kNN distance": 7.666666666666667,
     "Isolation Forest": 8.333333333333334
+   }
+  },
+  "mahalanobis, LOF only": {
+   "first": [
+    "kNN distance"
+   ],
+   "LOF place": 6,
+   "mean rank": {
+    "kNN distance": 2.3333333333333335,
+    "GMM": 3.8333333333333335,
+    "One-Class SVM": 4.833333333333333,
+    "PCA (SPE + T²)": 4.833333333333333,
+    "DBSCAN": 5.0,
+    "LOF": 5.5,
+    "Autoencoder": 6.0,
+    "Robust z-score (MAD)": 6.333333333333333,
+    "Deep SVDD": 7.666666666666667,
+    "Isolation Forest": 8.666666666666666
    }
   },
   "behaviour": {
@@ -333,7 +369,10 @@
    "stability": 0.967869
   }
  ],
- "svdd power": 0.466366,
+ "svdd": {
+  "power": 0.466366,
+  "power place": 8
+ },
  "overlap with LOF": {
   "k=100": 0.201345,
   "k=3200": 0.605618,
@@ -360,6 +399,38 @@
     "very low activity": 0.257523,
     "heavy day": 0.0496851,
     "under 5 active days": 0.606018
+   }
+  },
+  "LOF k=3200": {
+   "0.01": {
+    "one active day": 0.524476,
+    "skipper": 0.79021,
+    "very low activity": 0.660839,
+    "heavy day": 0.0699301,
+    "under 5 active days": 0.825175
+   },
+   "0.05": {
+    "one active day": 0.294612,
+    "skipper": 0.376487,
+    "very low activity": 0.298111,
+    "heavy day": 0.0440868,
+    "under 5 active days": 0.703989
+   }
+  },
+  "LOF k=6400": {
+   "0.01": {
+    "one active day": 0.800699,
+    "skipper": 0.737762,
+    "very low activity": 0.674825,
+    "heavy day": 0.013986,
+    "under 5 active days": 0.951049
+   },
+   "0.05": {
+    "one active day": 0.879636,
+    "skipper": 0.260322,
+    "very low activity": 0.376487,
+    "heavy day": 0.0139958,
+    "under 5 active days": 0.963611
    }
   },
   "kNN distance": {
@@ -394,20 +465,52 @@
     "under 5 active days": 0.538139
    }
   },
-  "LOF k=6400": {
+  "GMM": {
    "0.01": {
-    "one active day": 0.800699,
-    "skipper": 0.737762,
-    "very low activity": 0.674825,
-    "heavy day": 0.013986,
-    "under 5 active days": 0.951049
+    "one active day": 0.248252,
+    "skipper": 0.185315,
+    "very low activity": 0.185315,
+    "heavy day": 0.192308,
+    "under 5 active days": 0.541958
    },
    "0.05": {
-    "one active day": 0.879636,
-    "skipper": 0.260322,
-    "very low activity": 0.376487,
-    "heavy day": 0.0139958,
-    "under 5 active days": 0.963611
+    "one active day": 0.221134,
+    "skipper": 0.125962,
+    "very low activity": 0.120364,
+    "heavy day": 0.0909727,
+    "under 5 active days": 0.53254
+   }
+  },
+  "Autoencoder": {
+   "0.01": {
+    "one active day": 0.178322,
+    "skipper": 0.0699301,
+    "very low activity": 0.0769231,
+    "heavy day": 0.0314685,
+    "under 5 active days": 0.479021
+   },
+   "0.05": {
+    "one active day": 0.120364,
+    "skipper": 0.0580826,
+    "very low activity": 0.0692792,
+    "heavy day": 0.0237929,
+    "under 5 active days": 0.43457
+   }
+  },
+  "Robust z-score (MAD)": {
+   "0.01": {
+    "one active day": 0.0664336,
+    "skipper": 0.027972,
+    "very low activity": 0.0244755,
+    "heavy day": 0.395105,
+    "under 5 active days": 0.227273
+   },
+   "0.05": {
+    "one active day": 0.0636809,
+    "skipper": 0.0363891,
+    "very low activity": 0.0188943,
+    "heavy day": 0.111966,
+    "under 5 active days": 0.227432
    }
   }
  },
@@ -415,6 +518,10 @@
   {
    "users": 486,
    "churn": 0.302469,
+   "churn 95%": [
+    0.2633116434744314,
+    0.3447249136493408
+   ],
    "days_active": 11.0,
    "active_ratio": 0.833333,
    "mean_daily_secs": 10054.9,
@@ -441,6 +548,10 @@
   {
    "users": 418,
    "churn": 0.227273,
+   "churn 95%": [
+    0.18968779156292082,
+    0.2698249734180578
+   ],
    "days_active": 3.0,
    "active_ratio": 0.326666,
    "mean_daily_secs": 1860.37,
@@ -467,6 +578,10 @@
   {
    "users": 339,
    "churn": 0.0973451,
+   "churn 95%": [
+    0.07015608901356357,
+    0.13355781268331335
+   ],
    "days_active": 3.0,
    "active_ratio": 0.2,
    "mean_daily_secs": 891.241,
@@ -493,6 +608,10 @@
   {
    "users": 186,
    "churn": 0.0806452,
+   "churn 95%": [
+    0.049478579975367684,
+    0.1287837186988955
+   ],
    "days_active": 1.0,
    "active_ratio": 0.063508,
    "mean_daily_secs": 67.6545,
