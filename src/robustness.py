@@ -20,6 +20,7 @@ LOF, KNN, PCA = "LOF", "kNN distance", "PCA (SPE + T²)"
 LOF_K, KNN_K = [100, 200, 400, 800, 1600, 3200, 6400], [10, 20, 50, 100, 200, 400, 800, 1600, 3200]
 
 
+LIMITS = (3, 5, 7, 10)  # smallest number of active days a user must have, one run each
 GROUPS = (LOF, f"{LOF} k=3200", f"{LOF} k=6400", KNN, PCA, "GMM", "Autoencoder", "Robust z-score (MAD)")
 
 
@@ -27,6 +28,14 @@ def churn_interval(share: float, users: int) -> list[float]:
     """95% Wilson interval of a churn rate."""
     low, high = wilson_interval(np.array([round(share * users)]), np.array([users]))
     return [float(low[0]), float(high[0])]
+
+
+def pca_list(folder: Path) -> dict[str, Any]:
+    """Whom PCA flags among the well-observed users (``kaggle/robustness/run_pca_list.py``), with churn intervals."""
+    result = load(folder, "pca_list")
+    for g in [*result["limits"].values(), *result["kinds"]["groups"]]:
+        g["churn 95%"] = churn_interval(g["churn"], g["users"])
+    return result
 
 
 def load(folder: Path, name: str) -> dict[str, Any]:
@@ -91,7 +100,8 @@ def group(run: dict[str, Any], method: str, frac: str) -> dict[str, float]:
 
 def build(folder: Path) -> dict[str, Any]:
     """All numbers of the robustness section of the report, from the run outputs in ``folder``."""
-    base, behaviour, active = load(folder, "baseline"), load(folder, "behaviour"), load(folder, "active5")
+    base, behaviour = load(folder, "baseline"), load(folder, "behaviour")
+    active = {limit: load(folder, f"active{limit}") for limit in LIMITS}
     resampled = [L.rank_candidates(base["rows"], ten(base), f"r{i}").index[0] for i in range(10)]
     choices = {
         f"rate {f}": summary(L.rank_candidates(base["rows"], ten(base), frac=f)) for f in (0.01, 0.02, 0.05, 0.1)
@@ -102,7 +112,8 @@ def build(folder: Path) -> dict[str, Any]:
         alone = {LOF: swap[LOF]}  # the other distance for LOF only
         choices[f"{name}, LOF only"] = summary(L.rank_candidates(base["rows"], ten(base, alone)))
     choices["behaviour"] = summary(L.rank_candidates(behaviour["rows"], ten(behaviour)))
-    choices["active5"] = summary(L.rank_candidates(active["rows"], ten(active)))
+    for limit, run in active.items():
+        choices[f"active{limit}"] = summary(L.rank_candidates(run["rows"], ten(run)))
     kinds = base["kinds"][LOF]["groups"]
     rerun = L.rank_candidates(base["rows"], ten(base))
     signs = {
@@ -113,7 +124,7 @@ def build(folder: Path) -> dict[str, Any]:
     }
     return {
         "inputs": {"behaviour": behaviour["inputs"], "all": base["inputs"]},
-        "active5 test users": active["test"],
+        "active test users": {str(limit): run["test"] for limit, run in active.items()},
         "choices": choices,
         "resamples won": resampled.count(LOF),
         "lof": sweep(base, LOF, LOF_K),
@@ -139,4 +150,5 @@ def build(folder: Path) -> dict[str, Any]:
             for g in kinds
         ],
         "lof kinds silhouette": base["kinds"][LOF]["silhouette"],
+        "pca": pca_list(folder),
     }
