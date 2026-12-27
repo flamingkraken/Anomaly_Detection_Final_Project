@@ -4,7 +4,8 @@ For every limit on the number of active days, PCA (SPE + T^2, 90% of the varianc
 reach it and flags the top 5% of such test users. For the main limit of five days the list is grouped with K-means and
 every score is split into the parts of its inputs. One example per group is stored: the flagged user closest to the
 centre of the group, a rule that leaves no room for picking a nice case. Of the example only rounded listening and
-payment features are kept, no ID and no profile. Output: outputs/pca_list.json.
+payment features are kept and no ID; profile features appear only as their (rounded) part of the score.
+Output: outputs/pca_list.json.
 """
 
 from __future__ import annotations
@@ -73,8 +74,8 @@ def main() -> None:
             one = members[np.argmin(((X[members] - centre) ** 2).sum(axis=1))]
             group["share of the score"] = share.iloc[members].mean().sort_values(ascending=False).to_dict()
             group["example"] = {
-                "score": score[one],
-                "contributions": parts.iloc[one].sort_values(ascending=False).to_dict(),
+                "score": round(float(score[one]), 2),
+                "contributions": parts.iloc[one].sort_values(ascending=False).round(2).to_dict(),
                 "values": {k: float(f"{v:.3g}") for k, v in raw.iloc[one][VALUES].astype(float).items()},
             }
         result["kinds"] = kinds

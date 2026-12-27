@@ -412,7 +412,7 @@ The decision rests on choices that could have been made differently. After the f
 
 == The users we would check first <sec-pcalist>
 
-Following @sec-robust, we take the users with at least five active days and let PCA, fitted on such users only, flag the top 5%: #int(PL.users) of #int(PL.test) test users. K-means again finds four groups (@tab-pcakinds), though weakly separated (silhouette #f(P.kinds.silhouette.at("4"))).
+Following @sec-robust, we take the users with at least five active days and let PCA, fitted on such users only, flag the top 5%: #int(PL.users) of #int(PL.test) test users. With 4 to 8 groups allowed, as before, K-means and the silhouette pick four (@tab-pcakinds). But the silhouette is low and almost flat (#f(P.kinds.silhouette.at("4"))), so the groups are a description, not a discovery.
 
 #tbl(
   columns: (1.5fr, 1fr, 1fr, 1fr, 1fr, 1fr), align: (left,) + (center,) * 5, label: <tab-pcakinds>,
@@ -437,14 +437,16 @@ Following @sec-robust, we take the users with at least five active days and let 
 + *Irregular payers* listen like everyone else, but #sign(0, ">= 3 payment methods") have used three or more payment methods, #sign(0, "cancellation") have cancelled before, and #sign(0, "free transaction") had a free transaction.
 + *Long prepaid plans:* the median plan lasts #f(G.at(1).median.last_plan_days, d: 0) days, without auto-renewal. Their listening is ordinary, too.
 + *Heavy listeners* play music for #f(G.at(2).median.mean_daily_secs / 3600, d: 0) hours a day. #sign(2, "corrupt day (> 24 h logged)") have an impossible day above 24 hours, and #sign(2, "looping (unique-song ratio < 0.3)") replay few songs: fans, shared accounts, bots or faulty loggers.
-+ *Skippers* give up on most of their songs, day after day. Perhaps they do not find what they like.
++ *Skippers* give up on most of their songs. Perhaps they do not find what they like.
 
-#key[Two thirds of this list (#pc((G.at(0).users + G.at(1).users) / PL.users)) are unusual in how they _pay_, not in how they listen.]
+#key[Two thirds of this list (#pc((G.at(0).users + G.at(1).users) / PL.users)) fall into the two groups that stand out by how they _pay_, with ordinary listening.]
 
 == Why was this user flagged? <sec-example>
 
 #let ex = G.at(1).example
-A PCA score can be split exactly into one part per input, so every alarm comes with its reasons. @fig-example shows one user. To avoid picking a convenient case, we took the user closest to the centre of a group, here the long prepaid plans.
+#let profile-inputs = ("city", "age", "registered_via", "gender", "tenure_days")
+#let profile-of(user) = profile-inputs.map(k => user.contributions.at(k)).sum() / user.score
+A PCA score can be split exactly into one part per input, so every alarm comes with its reasons. @fig-example shows one user. It is the user closest to the centre of the long prepaid plans. We chose this group because its reasons are the clearest; the examples of the other three are in `robustness.ipynb`.
 
 #figure(kind: image, grid(columns: (1.35fr, 1fr), gutter: 10pt, align: horizon,
   graph("report_example"),
@@ -462,7 +464,7 @@ A PCA score can be split exactly into one part per input, so every alarm comes w
 
 One payment for #f(ex.values.last_plan_days, d: 0) days instead of a monthly renewal gives #pc((ex.contributions.last_plan_days + ex.contributions.n_transactions) / ex.score) of the score. The listening is ordinary. This looks less like fraud than like a customer to contact before the plan runs out.
 
-*Read the reasons before acting.* Over the whole list, #pc(profile) of the score comes from the profile, #pc(P.at("share of the score, flagged").city) from the city alone, and for the example user of the irregular payers the city is even the largest part. A rare city is no reason to check anybody; such alarms should be skipped.
+*Read the reasons before acting.* Over the whole list, #pc(profile) of the score comes from the profile (#pc(P.at("share of the score, flagged").city) from the city alone). For the central user of the irregular payers, the largest group, it is even #pc(profile-of(G.at(0).example)). A rare city is no reason to check anybody, so such an alarm should be skipped.
 
 == All users: the consensus of ten methods <sec-consensus>
 
@@ -486,7 +488,7 @@ Which kinds appear if nobody is left out? Here we take the *#int(S.flagged) user
 
 *Heavy listeners and skippers return* (@tab-kinds). New are the *barely active users*, seen on two days for a quarter of an hour, and the *one-day visitors*, who open the application once, skip everything and leave within a minute. Unusual contracts are no group of their own here, but run through the first three: #pc(lift("long last plan (> 30 days)", "flagged")) of the flagged users have a plan of more than 30 days (others: #pc(lift("long last plan (> 30 days)", "not flagged"))).
 
-#figure(kind: image, box(width: 50%, part("char_tsne", l: 0.5)), caption: [t-SNE map @tsne (perplexity 40) of the flagged users and 4,000 others (grey). Group 0: heavy listeners, 1: barely active, 2: skippers, 3: one-day visitors. Neighbours on the map are similar users; distances between far-apart groups mean nothing.]) <fig-tsne>
+#figure(kind: image, box(width: 44%, part("char_tsne", l: 0.5)), caption: [t-SNE map @tsne (perplexity 40) of the flagged users and 4,000 others (grey). Group 0: heavy listeners, 1: barely active, 2: skippers, 3: one-day visitors. Neighbours on the map are similar users; distances between far-apart groups mean nothing.]) <fig-tsne>
 
 On the map (@fig-tsne) the kinds occupy different regions, mostly at the edges. *Two cautions.* #pc(S.sign_flagged) of the flagged users show at least one readable sign, but so do #pc(S.sign_others) of the others: signs explain a flag, they do not replace the detector. And #pc(S.short_flagged) of the flagged users have fewer than five active days (others: #pc(S.short_others)), so "unusual" partly means "hardly observed".
 
@@ -500,9 +502,7 @@ Only now do we open the churn label, on the test users. It is a *secondary and i
 
 #figure(kind: image, graph("report_churn_groups"), caption: [Churn rates. Left: test users by the number of methods that flag them, with 95% Wilson intervals. Middle: the four kinds. Right: flagged users with a contract sign (orange) or an extreme day (blue).]) <fig-churngroups>
 
-*Many do.* Churn rises from #pc(votes(0)) of the users flagged by no method to #pc(votes(8)) at eight; beyond that the groups are too small to say more (@fig-churngroups). *But it is the contract, not the listening, that goes with leaving.* On PCA's list, #pc(G.at(1).churn) of the users with long prepaid plans leave, against #pc(G.at(2).churn) of the heavy listeners (@tab-pcakinds).
-#let lk(i) = pc(R.at("lof kinds").at(i).churn)
-The skippers (#lk(2)) and the one-day visitors (#lk(3)) of LOF's list leave about as often as everyone else.
+*Many do.* Churn rises from #pc(votes(0)) of the users flagged by no method to #pc(votes(8)) at eight; beyond that the groups are too small to say more (@fig-churngroups). *Contracts stand out most.* On PCA's list #pc(G.at(1).churn) of the users with long prepaid plans leave (@tab-pcakinds). Heavy listeners and skippers leave less often (#pc(G.at(2).churn) and #pc(G.at(3).churn)), but still more than users who are not flagged (#pc(PL.at("churn, others"))). They also have auto-renewal off more often (#sign(2, "auto-renew off") and #sign(3, "auto-renew off"), against #pc(PL.at("signs, others").at("auto-renew off"))), so we cannot say how much is due to the listening.
 
 == Which detector matches churn best?
 
@@ -537,7 +537,7 @@ We use the PR-AUC as the main measure, because churners are a minority and it ig
 
 #figure(
   kind: image,
-  grid(columns: (1.1fr, 1fr), gutter: 8pt, align: horizon,
+  grid(columns: (1fr, 1.05fr), gutter: 8pt, align: horizon,
     part("bonus_scalability"),
     {
       set text(size: 7.8pt)
@@ -561,7 +561,7 @@ On the log-log axes of @fig-scale a slope $b$ means that time grows as $n^b$. LO
 
 *2. What kinds of unusual users are there?* Among the users we know well: irregular payers, long prepaid plans, heavy listeners and skippers. Among all users also the barely active and one-day visitors, whom we have hardly seen. The heavy listeners may include fans worth rewarding.
 
-*3. Do they match churn?* Partly, and the link runs through the contracts. Unusual _listening_ alone does not predict churn.
+*3. Do they match churn?* Partly. Unusual users leave more often, above all those with unusual contracts. How much unusual _listening_ adds we did not separate; a detector that sees only listening ranks churners no better than chance.
 
 == Trade-offs
 
@@ -583,7 +583,7 @@ No method and no measure was best at everything (@tab-tradeoffs).
 
 - *Split the users by how much we have seen of them.* With at least five active days, *PCA control charts, fitted on these users only, decide* who is checked, with the GMM as a second opinion for payment irregularities.
 - *With fewer days, do not judge the individual user yet.* A single odd day is a reason to collect more data. These users are #few("LOF") of LOF's list, so LOF over all users is an overview of what is unusual, not a work list.
-- *Within the list, start with the users on whom many methods agree.* Most alarms on rare events are false, so the order matters.
+- *Within the list, start with the users on whom many methods agree.*
 - *Send each kind to the right team.* Long prepaid plans go to retention, before the plan ends. Irregular payers go to billing. Heavy listeners get a human check: a faulty logger, fraud, or a fan for the loyalty programme. Skippers are a hint for the recommendations.
 - *Show the reasons with every alarm* (@sec-example), and skip those that rest on the profile.
 - *Read the barely active users and one-day visitors as a group, not one by one.* Most were seen too briefly to judge a single user, but many of them together are a hint about the first days in the application.
@@ -603,7 +603,7 @@ No method and no measure was best at everything (@tab-tradeoffs).
 )
 
 @tab-attempts lists what failed. *What we learned:*
-- *A label that is available is not automatically the right one.* Our earlier versions were tuned on churn because it was there. It measures who leaves, and that is mostly decided by the contract.
+- *A label that is available is not automatically the right one.* Our earlier versions were tuned on churn because it was there. It measures who leaves, which is a different question.
 - *Check when each value became known.* The high scores made us suspicious, but only the transaction dates showed that the renewal was inside the features.
 - *A setting at the end of its search range needs a second look.* So does a test that every method passes: our first planted anomalies were too extreme to separate the methods.
 - *Look at who is flagged before believing a score.* The z-score is the most stable method, and most of its alarms are rare cities.

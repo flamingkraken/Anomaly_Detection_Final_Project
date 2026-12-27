@@ -246,13 +246,18 @@ def test_whom_pca_flags():
     assert parts[0][0] == parts[3][0] == "city" and parts[2][0] == "n_heavy_days"
     assert parts[1][:2] == ["last_plan_days", "n_transactions"]
     example = plans["example"]
-    assert sum(example["contributions"].values()) == pytest.approx(example["score"], rel=1e-4)
+    assert sum(example["contributions"].values()) == pytest.approx(example["score"], abs=0.05)  # rounded
     assert example["contributions"]["last_plan_days"] > flagged["median score"]
     assert example["values"]["n_transactions"] == 1 and example["values"]["last_auto_renew"] == 0
+    profile = ("city", "age", "registered_via", "gender", "tenure_days")
+    of_profile = [sum(g["example"]["contributions"][k] for k in profile) / g["example"]["score"] for g in groups]
+    assert min(of_profile) == of_profile[1] and of_profile[0] > 0.5  # the shown example has the clearest reasons
+    assert payers["users"] == max(g["users"] for g in groups)
+    for g in (heavy, skippers):  # they leave more often too, and more of them have no auto-renewal
+        assert g["churn 95%"][0] > flagged["churn, others"]
+        assert g["signs"]["auto-renew off"] > 2 * flagged["signs, others"]["auto-renew off"]
     share = pca["share of the score, flagged"]
-    assert sum(share[k] for k in ("city", "age", "registered_via", "gender", "tenure_days")) == pytest.approx(
-        1 / 3, abs=0.01
-    )
+    assert sum(share[k] for k in profile) == pytest.approx(1 / 3, abs=0.01)
 
 
 def test_no_placeholder_is_left():
