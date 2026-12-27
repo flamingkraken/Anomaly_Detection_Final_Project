@@ -35,10 +35,12 @@ LOG_COLS: list[str] = [
     "last_plan_days",
     "tenure_days",
 ]
-# Kept in the feature table for the EDA, but not used as model inputs (reasons from the Part 1 EDA).
+# Kept in the feature table for the EDA, but not used as model inputs (reasons from the EDA).
 DROPPED: dict[str, str] = {
     "days_active": "active_ratio x observed days: the ratio is comparable across users whose pre-expiry window differs",
     "has_member": "constant for 99.999% of users",
+    "has_txn": "1 for every user of the leak-free window",
+    "age_missing": "the imputer adds the same indicator, so a missing age would count twice in every distance",
 }
 LIN_COLS: list[str] = [
     c for c in F.LISTENING_FEATURES + F.PAYMENT_FEATURES + F.PROFILE_NUMERIC if c not in LOG_COLS and c not in DROPPED

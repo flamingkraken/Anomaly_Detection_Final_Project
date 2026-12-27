@@ -95,3 +95,56 @@ tsne:
   date: 2008
   page-range: 2579-2605
   parent: {type: periodical, title: Journal of Machine Learning Research, volume: 9}
+knn:
+  type: article
+  title: Efficient Algorithms for Mining Outliers from Large Data Sets
+  author: ["Ramaswamy, Sridhar", "Rastogi, Rajeev", "Shim, Kyuseok"]
+  date: 2000
+  page-range: 427-438
+  parent:
+    type: proceedings
+    title: Proceedings of the 2000 ACM SIGMOD International Conference on Management of Data
+dbi:
+  type: article
+  title: A Cluster Separation Measure
+  author: ["Davies, David L.", "Bouldin, Donald W."]
+  date: 1979
+  page-range: 224-227
+  parent:
+    type: periodical
+    title: IEEE Transactions on Pattern Analysis and Machine Intelligence
+    volume: 1
+    issue: 2
+chi:
+  type: article
+  title: A Dendrite Method for Cluster Analysis
+  author: ["Caliński, Tadeusz", "Harabasz, Jerzy"]
+  date: 1974
+  page-range: 1-27
+  parent:
+    type: periodical
+    title: Communications in Statistics
+    volume: 3
+    issue: 1
+gendunn:
+  type: article
+  title: Some New Indexes of Cluster Validity
+  author: ["Bezdek, James C.", "Pal, Nikhil R."]
+  date: 1998
+  page-range: 301-315
+  parent:
+    type: periodical
+    title: IEEE Transactions on Systems, Man, and Cybernetics, Part B
+    volume: 28
+    issue: 3
+axelsson:
+  type: article
+  title: The Base-Rate Fallacy and the Difficulty of Intrusion Detection
+  author: "Axelsson, Stefan"
+  date: 2000
+  page-range: 186-205
+  parent:
+    type: periodical
+    title: ACM Transactions on Information and System Security
+    volume: 3
+    issue: 3

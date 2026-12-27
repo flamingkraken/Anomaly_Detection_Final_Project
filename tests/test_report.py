@@ -1,4 +1,4 @@
-"""Tests of the report: the parser of the run outputs, and the statements in its text that carry no number."""
+"""The statements of the report and the notebook that carry no number, checked on the committed results of the run."""
 
 from __future__ import annotations
 
@@ -6,68 +6,19 @@ import importlib.util
 import json
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
-pytest.importorskip("lxml", reason='needs `pip install -e ".[report]"`')
+from src import labelfree as L
 
 REPORT = Path(__file__).resolve().parents[1] / "report"
-spec = importlib.util.spec_from_file_location("extract_numbers", REPORT / "extract_numbers.py")
-en = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(en)
+spec = importlib.util.spec_from_file_location("update_numbers", REPORT / "update_numbers.py")
+un = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(un)
 
-CHURN = ["PCA (SPE)", "Autoencoder", "Isolation Forest", "GMM", "One-Class SVM"]
-CHURN += ["Robust z-score (MAD)", "Deep SVDD", "DBSCAN", "LOF"]
-
-
-# ---- parser, on small synthetic input ------------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("text", "value"), [("12", 12), ("0.250", 0.25), ("1.4e+05", 140000.0), ("nan", None), ("", None), ("mean", "mean")]
-)
-def test_to_value(text, value):
-    assert en.to_value(text) == value
-
-
-def test_parse_stats_tables_and_free_text():
-    table = "| | ||c|| | x |\n|---|---|---|\n| m1 | 0.5 | |\n| m2 | 2 | 0.1 |"
-    text = f"Users: 1,234; done\n## A table\n\n{table}\n## Next\nend"
-    tables, free = en.parse_stats(text)
-    assert tables["A table"]["cols"] == ["row", "norm of c", "x"]
-    assert tables["A table"]["by"]["m1"] == {"row": "m1", "norm of c": 0.5, "x": None}
-    assert free == "Users: 1,234; done\nend"
-    assert en.find(r"Users: ([\d,]+);", free) == [1234.0]
-    with pytest.raises(ValueError, match="pattern not found"):
-        en.find(r"Rows: (\d+)", free)
-
-
-def test_html_tables():
-    head, body = "<tr><th></th><th>PR</th></tr>", "<tr><th>m</th><td>0.25</td></tr>"
-    html = f"<div><table><thead>{head}</thead><tbody>{body}</tbody></table></div>"
-    (table,) = en.html_tables({"outputs": [{"data": {"text/html": [html]}}, {"text": "no table"}]})
-    assert table["rows"] == [{"row": "m", "PR": 0.25}]
-
-
-def test_confusion_recovers_counts():
-    # 200 users, 20 positives, 10 flagged, 4 of them positive
-    table = {"by": {"m": {"precision@5%": 0.4}}}
-    assert en.confusion(table, 200, 20) == {"m": {"TP": 4, "FP": 6, "FN": 16, "TN": 174}}
-    with pytest.raises(ValueError, match="not an integer"):
-        en.confusion({"by": {"m": {"precision@5%": 0.45}}}, 200, 20)
-
-
-def test_pair_summary_ignores_the_diagonal():
-    rows = [{"row": "a", "a": 1.0, "b": 0.2, "c": 0.4}, {"row": "b", "a": 0.2, "b": 1.0, "c": 0.6}]
-    rows += [{"row": "c", "a": 0.4, "b": 0.6, "c": 1.0}]
-    summary = en.pair_summary({"cols": ["row"], "rows": rows, "by": {r["row"]: r for r in rows}})
-    assert summary == {"median": 0.4, "min": 0.2, "max": 0.6}
-
-
-def test_rounded_halves_follow_python_formatting():
-    assert en.rounded_halves({"a": [0.2105, 0.123, 1], "b": {"c": -0.4145}}) == {"0.2105": "0.210", "0.4145": "0.414"}
-
-
-# ---- statements of the report, on the committed numbers ------------------------------------------------------------
+Z, PCA = "Robust z-score (MAD)", "PCA (SPE + T²)"
+RANKING = ["LOF", "kNN distance", "GMM", "One-Class SVM", PCA, "DBSCAN", "Deep SVDD", Z, "Autoencoder"]
+RANKING += ["Isolation Forest"]
 
 
 @pytest.fixture(scope="module")
@@ -75,166 +26,158 @@ def numbers():
     return json.loads((REPORT / "numbers.json").read_text(encoding="utf-8"))
 
 
-def by_name(table):
-    """The rows of a table by their first column."""
-    return {str(next(iter(r.values()))): r for r in table["rows"]}
+@pytest.fixture(scope="module")
+def tab(numbers):
+    """Look up a table of the run as a data frame, indexed by its row names if it has any."""
+
+    def get(name: str) -> pd.DataFrame:
+        df = pd.DataFrame(numbers["tables"][name])
+        return df.set_index("row") if "row" in df else df
+
+    return get
 
 
-def column(table, col, names=None):
-    """One column of a table as {row name: value}."""
-    return {k: r[col] for k, r in by_name(table).items() if names is None or k in names}
+def test_update_keeps_the_earlier_block_and_refuses_errors(tmp_path):
+    target = tmp_path / "target.json"
+    target.write_text(json.dumps({"earlier": {"run": "x"}, "lof_check": [1]}))
+    (tmp_path / "numbers.json").write_text(json.dumps({"scalar": {"run": "y"}}))
+    (tmp_path / "executed.ipynb").write_text(json.dumps({"cells": [{"outputs": []}]}))
+    new = un.update(tmp_path, target)
+    assert (new["earlier"], new["lof_check"], new["scalar"]) == ({"run": "x"}, [1], {"run": "y"})
+    (tmp_path / "executed.ipynb").write_text(json.dumps({"cells": [{"outputs": [{"output_type": "error"}]}]}))
+    with pytest.raises(ValueError, match="error"):
+        un.update(tmp_path, target)
 
 
-def test_ranking_on_churn(numbers):
-    pr = column(numbers["main"], "PR-AUC")
-    assert sorted(pr, key=pr.get, reverse=True) == CHURN
-    roc = column(numbers["main"], "ROC-AUC")
-    top6 = sorted(roc, key=roc.get, reverse=True)[:6]
-    assert (top6[0], top6[-1]) == ("PCA (SPE)", "Robust z-score (MAD)")
-    p1 = column(numbers["main"], "precision@1%")
-    assert max(p1, key=p1.get) == "Autoencoder"
-    sil = column(numbers["main"], "silhouette (flagged vs normal)")
-    assert sorted(sil, key=sil.get, reverse=True)[:2] == ["Isolation Forest", "LOF"]
-    boot = by_name(numbers["stats"]["Bootstrap 95% intervals (test)"])
-    assert boot["Deep SVDD"]["PR-AUC 97.5%"] < boot["One-Class SVM"]["PR-AUC 2.5%"]
-    assert boot["PCA (SPE)"]["PR-AUC 2.5%"] > max(boot[m]["PR-AUC 97.5%"] for m in CHURN[1:])
-    trivial = 1 - numbers["scalar"]["test_churners"] / numbers["scalar"]["test_users"]
-    assert max(column(numbers["main"], "accuracy (top 5%)").values()) < trivial
+def test_settings_follow_the_rules_of_the_plan(numbers, tab):
+    for name in ("mad", "knn", "lof", "if", "svm", "svdd"):
+        t = tab(f"search_{name}")
+        first = (t["stability"] >= t["stability"].max() - 0.05).idxmax()
+        assert t["chosen"].tolist() == [i == first for i in range(len(t))], name
+    bic = tab("bic")
+    assert bic.loc[bic["BIC"].idxmin(), ["covariance_type", "n_components"]].tolist() == ["full", 30]
+    ae, ev = tab("search_ae"), "explained variance (held-out)"
+    enough = ae[ae[ev] >= 0.9]
+    smallest = enough[enough["bottleneck"] == enough["bottleneck"].min()]
+    assert ae[ae["chosen"]].index.tolist() == [smallest[ev].idxmax()]
+    chosen = {n: tab(f"search_{n}").query("chosen").iloc[0] for n in ("mad", "lof", "if", "svdd")}
+    assert chosen["mad"]["agg"] == "top3"
+    assert chosen["lof"]["n_neighbors"] == tab("search_lof")["n_neighbors"].max()  # the edge of the grid, as we say
+    assert (chosen["if"]["n_estimators"], chosen["svdd"]["objective"]) == (1000, "one-class")
 
 
-def test_rule_and_consensus(numbers):
-    rule = numbers["stats"]["Reference rule (test)"]["rows"][0]
-    consensus = numbers["stats"]["Consensus (test)"]["rows"][0]
-    main = numbers["main"]
-    assert rule["PR-AUC"] > max(column(main, "PR-AUC").values())
-    assert consensus["precision@1%"] > max(column(main, "precision@1%").values())
-    # The rule's users are tied, so its expected precision at any depth is its overall precision. The two best detectors
-    # are not clearly better at 1%, the others are worse, and only PCA is better at 5%.
-    expected = numbers["scalar"]["rule_precision"]
-    boot = by_name(numbers["stats"]["Bootstrap 95% intervals (test)"])
-    p1, p5 = column(main, "precision@1%"), column(main, "precision@5%")
-    assert {m for m in CHURN if p1[m] > expected} == {"PCA (SPE)", "Autoencoder"}
-    assert all(boot[m]["precision@1% 2.5%"] < expected for m in CHURN)
-    assert {m for m in CHURN if p5[m] > expected} == {"PCA (SPE)"}
-    assert consensus["precision@1%"] > expected
+def test_the_decision(numbers, tab):
+    d = tab("decision")
+    assert d.index.tolist() == RANKING and numbers["scalar"]["best"] == "LOF"
+    ranks = d[["rank: removal", "rank: power", "rank: stability"]]
+    assert ranks.loc["LOF"].tolist() == [1, 3, 3]
+    for c in ranks:  # LOF stays first when any one test is left out
+        assert ranks.drop(columns=c).mean(axis=1).sort_values().index[0] == "LOF"
+        assert (ranks.drop(columns=c).mean(axis=1).drop("LOF") > ranks.drop(columns=c).mean(axis=1)["LOF"]).all()
+    assert d.loc["kNN distance", "mean rank"] == d.loc["GMM", "mean rank"]
 
 
-def test_chosen_settings(numbers):
-    stats = numbers["stats"]
-    best = {k: v["rows"][0] for k, v in stats.items() if k.startswith("search_")}
-    for name, table in stats.items():
-        if name.startswith("search_"):
-            assert table["rows"][0]["val PR-AUC"] == max(r["val PR-AUC"] for r in table["rows"]), name
-    assert best["search_mad"]["agg"] == "mean"
-    assert best["search_lof"]["n_neighbors"] == 1600
-    assert (best["search_db"]["eps"], best["search_db"]["min_samples"]) == (5.46, 10)
-    assert (best["search_if"]["n_estimators"], best["search_if"]["max_samples"]) == (100, 256)
-    assert (best["search_gmm"]["n_components"], best["search_gmm"]["covariance_type"]) == (4, "diag")
-    assert (best["search_svm"]["nu"], best["search_svm"]["gamma_scale"]) == (0.05, 30)
-    assert (best["search_pca"]["n_components"], best["search_pca"]["score_type"]) == (0.9, "spe")
-    assert (best["search_ae"]["bottleneck"], best["search_ae"]["hidden"]) == (3, "(32,)")
-    assert (best["search_svdd"]["rep_dim"], best["search_svdd"]["pretrain_epochs"]) == (32, 20)
+def test_lof_with_larger_neighbourhoods(numbers, tab):
+    """The later check reproduces the final run, and its places follow from the same ranking."""
+    winners = []
+    for r in numbers["lof_check"]:
+        gain, power, stable = tab("gain"), tab("power")["power"].copy(), tab("stability")["stability"].copy()
+        new = [r[f"gain {c}"] for c in gain]
+        if r["k"] == 1600:
+            assert gain.loc["LOF"].tolist() == pytest.approx(new)
+            assert (power["LOF"], stable["LOF"]) == pytest.approx((r["power"], r["final stability"]))
+        gain.loc["LOF"], power["LOF"], stable["LOF"] = new, r["power"], r["final stability"]
+        d = L.rank_methods(gain, power, stable, tab("main")["runtime_s"])
+        assert d.index.get_loc("LOF") + 1 == r["place"] and d.loc["LOF", "mean rank"] == pytest.approx(r["mean rank"])
+        winners.append(d.index[0])
+    assert winners == ["LOF", "LOF", "kNN distance"]
+    search = [*tab("search_lof")["stability"], *(r["search stability"] for r in numbers["lof_check"][1:])]
+    assert L.first_within(search[:-1]) == 7 and L.first_within(search) == 9  # 6,400 would have been chosen
 
 
-def test_scaling_and_pca_statements(numbers):
-    constant = {"has_txn", "has_member"}
-    flat = {k for k, r in by_name(numbers["eda"]["describe"]).items() if r["25%"] == r["75%"]} - constant
-    assert len(flat) == 10 and {"n_cancels", "n_free_txn", "last_plan_days", "last_auto_renew"} <= flat
-    pca = {(r["n_components"], r["score_type"]): r["val PR-AUC"] for r in numbers["stats"]["search_pca"]["rows"]}
-    assert pca[0.9, "spe"] > pca[0.95, "spe"] > pca[0.99, "spe"]
-    assert pca[0.9, "spe"] > pca[0.9, "t2"]
-    assert all(pca[v, "t2"] > pca[v, "spe"] for v in (0.95, 0.99))
+def test_removal_test(tab):
+    g = tab("gain")
+    assert (g.loc["LOF"] > 0).all()
+    assert g["Silhouette"].idxmax() == g["Calinski-Harabasz"].idxmax() == "LOF"
+    assert (g["Davies-Bouldin"].idxmax(), g["Dunn"].idxmax()) == ("DBSCAN", "One-Class SVM")
+    assert (g.loc[["DBSCAN", "One-Class SVM"], "Calinski-Harabasz"] < 0).all()
+    assert ((g > 0).any(axis=1) & (g < 0).any(axis=1)).sum() >= 6  # "most other methods raise some and lower others"
 
 
-def test_leak_had_the_largest_effect(numbers):
-    leak = numbers["stats"]["Leak-free vs leaky (test)"]["rows"]
-    pr = column(numbers["main"], "PR-AUC")
-    first = column(numbers["first"]["Main (test)"], "PR-AUC", CHURN)
-    spread = max(pr.values()) - min(pr.values())
-    scaling = max(abs(pr[m] - first[m]) for m in CHURN)
-    assert max(r["leaky PR-AUC"] - r["leak-free PR-AUC"] for r in leak) > spread > scaling
-    assert max(first, key=first.get) != max(pr, key=pr.get)
+def test_detection_power(numbers, tab):
+    power = tab("power")["power"].sort_values(ascending=False)
+    assert power.index[:3].tolist() == ["GMM", "Deep SVDD", "LOF"] and power.index[-1] == "Isolation Forest"
+    oc = tab("oc")
+    assert (oc["1.0"] >= 0.95).sum() == 5
+    k = tab("oc_kind").set_index(["kind", "method"])
+    assert k.drop(index="data error", level="kind")["0.1"].max() < 0.1  # at 10% only data errors are found
+    ae = k.loc[("heavy skipper", "Autoencoder")]
+    assert ae["1.0"] < ae["0.5"] / 2
+    pay = k.loc["payment irregular", "0.5"]
+    assert pay["GMM"] > 0.95 and pay["LOF"] < 0.5
+    assert numbers["scalar"]["violations"] == 0
 
 
-def test_synthetic_anomalies(numbers):
-    mean = column(numbers["stats"]["Injected: ROC-AUC"], "mean")
-    assert (max(mean, key=mean.get), min(mean, key=mean.get)) == ("LOF", "Isolation Forest")
-    skipper = column(numbers["stats"]["Injected: caught"], "heavy skipper")
-    escape = ["Robust z-score (MAD)", "Autoencoder", "Isolation Forest", "GMM"]
-    assert sorted(skipper, key=skipper.get)[:4] == escape
-    assert min(v for m, v in skipper.items() if m not in escape) > 0.8
-    assert mean["Deep SVDD"] > mean["PCA (SPE)"]
+def test_stability_and_agreement(numbers, tab):
+    s = tab("stability")["stability"].sort_values(ascending=False)
+    assert s.index[:3].tolist() == [Z, PCA, "LOF"] and s.index[-1] == "Deep SVDD"
+    j = s["Deep SVDD"]
+    assert 0.4 < 1 - 2 * j / (1 + j) < 0.55  # "would replace about half of its list"
+    tuned = [tab(f"search_{n}").query("chosen")["stability"].item() for n in ("mad", "knn", "lof", "if", "svm")]
+    assert min(tuned) > 0.8 > 2 * tab("search_svdd")["stability"].max()
+    assert tab("collapse")["distance / ||c||"].max() < 0.001
+    assert tab("votes")["count"].sum() == numbers["scalar"]["test_users"]
 
 
-def test_deep_svdd_interval(numbers):
-    rows = by_name(numbers["stats"]["Bootstrap 95% intervals (test)"])
-    low, high = "PR-AUC 2.5%", "PR-AUC 97.5%"
-    assert rows["Deep SVDD"][high] > rows["Robust z-score (MAD)"][low]  # overlaps the z-score
-    assert rows["Deep SVDD"][high] < rows["One-Class SVM"][low]  # but not the One-Class SVM
+def test_kinds_of_unusual_users(tab):
+    p, s = tab("profile_fine"), tab("lift_fine")
+    kinds = [f"cluster {i}" for i in range(4)]
+    assert p.loc["mean_daily_secs", kinds].idxmax() == "cluster 0"
+    assert p.loc["mean_daily_secs", "cluster 0"] / 3600 == pytest.approx(6.9, abs=0.1)
+    assert (p.loc["days_active", "cluster 1"], p.loc["days_active", "cluster 3"]) == (2, 1)
+    assert p.loc["mean_daily_secs", "cluster 1"] / 60 == pytest.approx(15, abs=1)
+    assert p.loc["skip_ratio", "cluster 2"] > 0.5 and p.loc["skip_ratio", "cluster 3"] == 1
+    assert p.loc["mean_daily_secs", "cluster 3"] < 60
+    contract = s.loc[["long last plan (> 30 days)", ">= 3 payment methods", "free transaction", "auto-renew off"]]
+    assert (contract[kinds[:3]].min(axis=1) > 2 * contract["not flagged"]).all()
+    ks = tab("ks").set_index("k")["silhouette"]
+    assert ks.idxmax() == 2 and ks[ks.index >= 4].idxmax() == 4
 
 
-def test_agreement(numbers):
-    votes = [r["churn_rate"] for r in numbers["stats"]["Churn rate by number of methods flagging (top 5%)"]["rows"]]
-    assert votes[:9] == sorted(votes[:9])
-    assert votes[9] < votes[8]  # described only; the runs share test users and seven detectors, so no conclusion
-    spearman = by_name(numbers["stats"]["Spearman of test scores"])
-    assert spearman["Robust z-score (MAD)"]["GMM"] == numbers["pairs"]["spearman"]["max"]
-    average = {m: sum(v for k, v in r.items() if k in CHURN and k != m) for m, r in spearman.items()}
-    assert min(average, key=average.get) == "LOF"
-    overlap = by_name(numbers["stats"]["Jaccard overlap of top 1%"])["PCA (SPE)"]
-    assert max((m for m in CHURN if m != "PCA (SPE)"), key=overlap.get) == "LOF"
+def test_churn_is_another_question(numbers, tab):
+    pr = tab("main")["PR-AUC"].sort_values(ascending=False)
+    assert pr.index[:3].tolist() == [PCA, "Isolation Forest", "GMM"]
+    assert pr.index.get_loc("LOF") == 7  # eighth of ten
+    assert tab("rule")["PR-AUC"].item() > pr.max()
+    base = numbers["scalar"]["test_churners"] / numbers["scalar"]["test_users"]
+    assert tab("main")["accuracy (top 5%)"].max() < 1 - base
+    assert abs(tab("groups").loc["listening", "ROC-AUC"] - 0.5) < 0.02
+    assert numbers["earlier"]["PR-AUC"]["PCA (SPE)"] > pr[PCA]
+    late = tab("late")
+    assert (late["ROC-AUC (without them)"] > late["ROC-AUC (all)"]).all()
 
 
-def test_robustness_statements(numbers):
-    for r in numbers["stats"]["Short-history sensitivity"]["rows"]:
-        full = next(v for k, v in r.items() if k.startswith("PR-AUC (all"))
-        assert r["PR-AUC (>= 5 active days)"] > full
-    main = column(numbers["stats"]["Main (test)"], "PR-AUC", CHURN)
-    again = column(numbers["repeat"]["Main (test)"], "PR-AUC", CHURN)
-    assert {m for m in CHURN if main[m] != again[m]} == {"Autoencoder", "Deep SVDD"}
-    order = sorted(CHURN, key=again.get, reverse=True)
-    assert order.index("Deep SVDD") == 5 and [m for m in order if m != "Deep SVDD"] == [
-        m for m in CHURN if m != "Deep SVDD"
-    ]
+def test_unusual_users_leave_more_often_because_of_contracts(tab):
+    kinds = tab("churn_kind")
+    assert (kinds["95% low"][:4] > kinds.loc["not flagged", "95% high"]).all()
+    votes = tab("by_votes")["churn_rate"]
+    assert votes.idxmax() == 8 and votes.idxmin() == 0
+    sign = tab("churn_sign")["churn rate"]
+    ordinary = kinds.loc["not flagged", "churn rate"]
+    assert sign["heavy day (> 20 h)"] - ordinary < 0.03
+    assert min(sign["long last plan (> 30 days)"], sign["auto-renew off"]) > 0.6
 
 
-def test_kinds_of_anomalies(numbers):
-    kinds = by_name(numbers["stats"]["Finer cluster profile"])
-    clusters = [f"cluster {i}" for i in range(4)]
-    assert [kinds["users"][c] for c in clusters] == sorted((kinds["users"][c] for c in clusters), reverse=True)
-    assert max(clusters, key=lambda c: kinds["churn rate"][c]) == "cluster 0"
-    assert max(clusters, key=lambda c: kinds["last_plan_days"][c]) == "cluster 0"
-    assert max(clusters, key=lambda c: kinds["mean_daily_secs"][c]) == "cluster 1"
-    assert max(clusters, key=lambda c: kinds["skip_ratio"][c]) == "cluster 3"
-    # The extreme-listener group mixes two populations, in both runs: those with a day above 20 h mostly stay, while the
-    # others churn about as much as the contract anomalies.
-    share = by_name(numbers["stats"]["Finer clusters: signs"])["heavy day (> 20 h)"]
-    heavy = by_name(numbers["stats"]["Sign kinds (flagged)"])["heavy day (> 20 h)"]
-    assert round(share["cluster 1"] * kinds["users"]["cluster 1"]) == heavy["flagged users"]
-    for run in (numbers["stats"], numbers["repeat"]):
-        profile = by_name(run["Finer cluster profile"])
-        heavy = by_name(run["Sign kinds (flagged)"])["heavy day (> 20 h)"]
-        users, churn = profile["users"], profile["churn rate"]
-        churners = churn["cluster 1"] * users["cluster 1"] - heavy["churn rate"] * heavy["flagged users"]
-        others = churners / (users["cluster 1"] - heavy["flagged users"])
-        assert heavy["churn rate"] < 0.2 and abs(others - churn["cluster 0"]) < 0.06
-    silhouette = {r["k"]: r["silhouette"] for r in numbers["stats"]["K-means silhouette on flagged users"]["rows"]}
-    assert max(silhouette, key=silhouette.get) == 2 and silhouette[3] > silhouette[4]
-    assert max((k for k in silhouette if k >= 4), key=silhouette.get) == 4
-    again = by_name(numbers["repeat"]["Finer cluster profile"])["users"]
-    assert [again[c] for c in clusters] == sorted((again[c] for c in clusters), reverse=True)
+def test_what_went_wrong(tab):
+    leaky = tab("leaky")
+    gain = leaky["leaky PR-AUC"] - leaky["leak-free PR-AUC"]
+    assert (gain > 0).all() and gain.idxmax() == "Isolation Forest"
+    share = tab("scaling")["PC1 share of variance"]
+    assert share.iloc[0] > 0.7 > 0.4 > share.iloc[1]
 
 
-def test_base_rate_example(numbers):
-    """With PCA's power and false-alarm rate but a 1% base rate, more than nine of ten alarms would be false."""
-    c = numbers["confusion"]["PCA (SPE)"]
-    power, false_alarm = c["TP"] / (c["TP"] + c["FN"]), c["FP"] / (c["FP"] + c["TN"])
-    assert 0.01 * power / (0.01 * power + 0.99 * false_alarm) == pytest.approx(0.071, abs=0.001)
-
-
-def test_sources_of_the_pca_error(numbers):
-    share = {r["row"]: r for r in numbers["eda"]["spe"]["rows"]}
-    skipping = [share[k] for k in ("completion_ratio", "secs_per_play", "skip_ratio")]
-    assert sum(r["share of SPE (flagged)"] for r in skipping) > 0.5 and min(r["explained"] for r in skipping) > 0.8
-    contract = [share[k] for k in ("last_plan_days", "n_free_txn")]
-    assert all(0.2 < r["explained"] < 0.3 for r in contract)
+def test_no_placeholder_is_left():
+    root = REPORT.parent
+    for path in ("report/report.typ", "notebooks/anomaly_detection.ipynb"):
+        text = (root / path).read_text(encoding="utf-8")
+        assert "TODO" not in text and "Written after the run" not in text

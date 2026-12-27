@@ -256,13 +256,16 @@ INJECTION_KINDS: tuple[str, ...] = ("bot", "heavy skipper", "payment irregular",
 HEAVY_DAY_SECS = 20 * 3_600  # same threshold as ``features.HEAVY_DAY_SECS``
 
 
-def _inject_one(d: pd.DataFrame, kind: str, rng: np.random.Generator) -> pd.DataFrame:
+def _inject_one(d: pd.DataFrame, kind: str, rng: np.random.Generator, strength: float = 1.0) -> pd.DataFrame:
     """Turn the copied rows ``d`` into anomalies of one ``kind`` (see INJECTION_KINDS).
+
+    ``strength`` in (0, 1] sets how far each user moves from normal to the full anomaly (``_weaken``). A data error is
+    weakened through its number of broken days instead, because one broken day already reads 24 h.
 
     Only the features that define the kind are drawn; every feature that depends on them is then re-derived
     (``_make_consistent``), so an injected user is a possible user, not a contradiction a detector could exploit.
     """
-    n = len(d)
+    n, before = len(d), d.copy()
     if kind == "bot":  # plays all day, every day, the same few songs, perfectly regularly
         plays = rng.uniform(400, 800, n)
         d["mean_daily_plays"], d["max_daily_plays"] = plays, plays * 1.05
@@ -286,7 +289,7 @@ def _inject_one(d: pd.DataFrame, kind: str, rng: np.random.Generator) -> pd.Data
         d["n_free_txn"] = np.ceil(d["n_transactions"] * rng.uniform(0.5, 1.0, n))
         d["mean_paid_ratio"] = rng.uniform(0.0, 0.3, n)
     elif kind == "data error":  # a broken logger: several days above 24 h, clipped to exactly one day
-        k = rng.integers(3, 10, n)
+        k = np.maximum(1, np.round(strength * rng.integers(3, 10, n)))
         d["n_bad_secs_days"] = k
         d["max_daily_secs"] = float(SECONDS_PER_DAY)
         if "days_active" in d:  # the broken days are listening days: make room for them in the active days
@@ -313,7 +316,32 @@ def _inject_one(d: pd.DataFrame, kind: str, rng: np.random.Generator) -> pd.Data
         d["active_ratio"] = 1.0
     else:
         raise ValueError(f"unknown kind {kind!r}; choose from {INJECTION_KINDS}")
+    if strength < 1 and kind != "data error":
+        d = _weaken(before, d, strength)
     return _make_consistent(d, kind, rng)
+
+
+# Volumes and counts are weakened on the log scale (the scale the detectors see), ratios on their own scale.
+_LOG_WEAKENED = (
+    "mean_daily_plays max_daily_plays mean_daily_secs max_daily_secs std_daily_secs n_transactions n_free_txn "
+    "n_payment_methods n_expire_before_txn"
+).split()
+_LINEAR_WEAKENED = "cv_daily_plays unique_ratio active_ratio skip_ratio completion_ratio mean_paid_ratio".split()
+_COUNTS = {"n_transactions", "n_free_txn", "n_payment_methods", "n_expire_before_txn"}
+
+
+def _weaken(before: pd.DataFrame, full: pd.DataFrame, strength: float) -> pd.DataFrame:
+    """The user a share ``strength`` of the way from ``before`` (the real user) to ``full`` (the full anomaly)."""
+    out = full.copy()
+    for c in (c for c in [*_LOG_WEAKENED, *_LINEAR_WEAKENED] if c in full):
+        a = before[c].astype(float).fillna(full[c])
+        b = full[c].astype(float)
+        if c in _LOG_WEAKENED:
+            v = np.expm1((1 - strength) * np.log1p(a) + strength * np.log1p(b))
+        else:
+            v = (1 - strength) * a + strength * b
+        out[c] = np.round(v) if c in _COUNTS else v
+    return out
 
 
 def _make_consistent(d: pd.DataFrame, kind: str, rng: np.random.Generator) -> pd.DataFrame:
@@ -384,18 +412,23 @@ def inject_anomalies(
     n_per_kind: int,
     kinds: Iterable[str] = INJECTION_KINDS,
     seed: int = 42,
+    strength: float = 1.0,
 ) -> tuple[pd.DataFrame, np.ndarray]:
-    """Copies of random rows of ``df`` turned into synthetic anomalies with a known type.
+    """Copies of random rows of ``df`` turned into synthetic anomalies with a known type and ``strength`` in (0, 1].
+
+    With one ``seed`` every strength changes the same users towards the same target, so strengths are comparable.
 
     Returns the injected rows (a fresh 0..n index, ``msno`` replaced by "injected_<i>") and the kind of each row.
     They are meant to be scored next to real users with detectors that never saw them, which gives a ground truth that
     churn cannot provide.
     """
+    if not 0 < strength <= 1:
+        raise ValueError(f"strength must be in (0, 1], got {strength}")
     rng = np.random.default_rng(seed)
     parts, kind_of = [], []
     for kind in kinds:
         d = df.iloc[rng.choice(len(df), n_per_kind, replace=n_per_kind > len(df))].copy()
-        parts.append(_inject_one(d, kind, rng))
+        parts.append(_inject_one(d, kind, rng, strength))
         kind_of += [kind] * n_per_kind
     out = pd.concat(parts, ignore_index=True)
     if "msno" in out:
