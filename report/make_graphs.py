@@ -247,6 +247,24 @@ def churn_groups(n: Numbers) -> Figure:
     return fig
 
 
+def leak(n: Numbers) -> Figure:
+    """PR-AUC on churn with and without the March data that contained the outcome."""
+    t = sorted(n["tables"]["leaky"], key=lambda r: r["leaky PR-AUC"])
+    fig, ax = plt.subplots(figsize=(6.4, 2.6))
+    for i, r in enumerate(t):
+        x, y = r["leak-free PR-AUC"], r["leaky PR-AUC"]
+        ax.plot([x, y], [i, i], color=GREY, lw=2, zorder=1)
+        ax.scatter(x, i, s=38, color=BLUE, zorder=2, label="without the leak (this report)" if i == 0 else None)
+        ax.scatter(y, i, s=38, color=ORANGE, zorder=2, label="with the leak" if i == 0 else None)
+        ax.text(y + 0.009, i, f"+{y - x:.2f}", va="center", fontsize=7.4, color=MUTED)
+    ax.set_yticks(range(len(t)), [short(r["row"]) for r in t])
+    ax.set_xlim(0.1, 0.57)
+    label(ax, "PR-AUC on churn")
+    style(ax, "The leak would have flattered every method")
+    ax.legend(fontsize=7.6, frameon=False, loc="lower right")
+    return fig
+
+
 def confusion(n: Numbers) -> Figure:
     """Confusion matrices for churn at a 5% alarm rate: our detector and the one that matches churn best."""
     t = rows(n, "confusion")
@@ -354,6 +372,7 @@ GRAPHS: dict[str, Callable[[Numbers], Figure]] = {
     "report_votes": agreement,
     "report_decision": decision,
     "report_churn_groups": churn_groups,
+    "report_leak": leak,
     "report_confusion": confusion,
 }
 
