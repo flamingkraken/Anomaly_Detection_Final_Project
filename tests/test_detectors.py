@@ -165,3 +165,14 @@ def test_seed_ensemble_averages_scaled_members(planted):
     )
     np.testing.assert_allclose(s, manual)
     assert roc_auc_score(y_test, s) > 0.95
+
+
+def test_pca_contributions_sum_to_the_score():
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(300, 3)) @ rng.normal(size=(3, 6)) + 0.1 * rng.normal(size=(300, 6))
+    det = D.PCAReconstruction(3, "both").fit(X)
+    odd = X[:1].copy()
+    odd[0, 4] += 5  # one input breaks the pattern of the other five
+    parts = det.contributions(np.vstack([X, odd]))
+    assert np.allclose(parts.sum(axis=1), det.score(np.vstack([X, odd])))
+    assert parts[-1].argmax() == 4

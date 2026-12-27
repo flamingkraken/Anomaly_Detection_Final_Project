@@ -343,6 +343,17 @@ class PCAReconstruction(Detector):
             return t2
         return spe / self.spe_med_ + t2 / self.t2_med_
 
+    def contributions(self, X: np.ndarray) -> np.ndarray:
+        """How much every input adds to the "both" score of every user: the rows sum exactly to the score.
+
+        SPE is a sum of squared residuals, one per input. In T^2 = sum_k t_k^2 / lambda_k we put t_k = sum_i x_i p_ik:
+        input i gets the part x_i sum_k p_ik t_k / lambda_k (the usual contribution plot; it can be negative).
+        """
+        T = self.pca_.transform(X)
+        spe = (X - self.pca_.inverse_transform(T)) ** 2
+        t2 = (X - self.pca_.mean_) * ((T / self.pca_.explained_variance_) @ self.pca_.components_)
+        return spe / self.spe_med_ + t2 / self.t2_med_
+
 
 class SeedEnsemble(Detector):
     """Average of one detector trained with several random seeds (for methods whose result depends on the seed).
