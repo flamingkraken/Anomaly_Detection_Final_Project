@@ -207,78 +207,6 @@ def agreement(n: Numbers) -> Figure:
     return fig
 
 
-def signs(n: Numbers) -> Figure:
-    """Share of users with each readable sign: flagged against others, and per kind of anomaly."""
-    t = rows(n, "lift_fine")
-    keep = {
-        "heavy day (> 20 h)": "a day above 20 h",
-        "corrupt day (> 24 h logged)": "a day above 24 h",
-        "looping (unique-song ratio < 0.3)": "replays few songs",
-        "heavy skipper (skip ratio > 0.5)": "skips most songs",
-        "very low activity (< 10 min a day)": "under 10 min a day",
-        "long last plan (> 30 days)": "plan over 30 days",
-        ">= 3 payment methods": "3 or more payment methods",
-        "free transaction": "a free transaction",
-        "auto-renew off": "auto-renewal off",
-    }
-    cols = [f"cluster {i}" for i in range(4)] + ["not flagged"]
-    fig, ax = plt.subplots(figsize=(6.6, 2.75))
-    for i, k in enumerate(keep):
-        for j, c in enumerate(cols):
-            v = t[k][c]
-            color = BLUE if j < 4 else MUTED
-            ax.scatter(j, i, s=430 * v + 2, color=color, alpha=0.85 if j < 4 else 0.6, lw=0)
-            ax.text(j + 0.2, i, "<1%" if 0 < v < 0.005 else pct(v), va="center", fontsize=7.2, color=INK)
-    ax.set_xticks(range(5), [k.replace(" ", "\n", 1) for k in [*KINDS, "Not flagged"]])
-    ax.xaxis.tick_top()
-    ax.set_yticks(range(len(keep)), list(keep.values()))
-    ax.set_xlim(-0.4, 4.6)
-    ax.set_ylim(len(keep) - 0.4, -0.7)
-    ax.spines[:].set_visible(False)
-    ax.tick_params(length=0, labelsize=7.6, labelcolor=INK)
-    ax.axhline(4.5, color=GRID, lw=1.2)
-    return fig
-
-
-def two_questions(n: Numbers) -> Figure:
-    """Churn PR-AUC with intervals (left) and the rank on both questions (right)."""
-    boot = sorted(n["tables"]["boot"], key=lambda r: r["PR-AUC"])
-    mark = {"LOF": BLUE, "PCA (SPE + T²)": ORANGE}
-    fig, (a, b) = plt.subplots(1, 2, figsize=(7, 2.9), width_ratios=(1.25, 1))
-    for i, r in enumerate(boot):
-        c = mark.get(r["row"], GREY)
-        a.plot([r["PR-AUC 2.5%"], r["PR-AUC 97.5%"]], [i, i], color=c, lw=6, alpha=0.5, solid_capstyle="round")
-        a.scatter(r["PR-AUC"], i, s=30, color=c if c != GREY else MUTED, zorder=3)
-        side = -1 if i == len(boot) - 1 else 1  # the best one is labelled on its left, clear of the rule's line
-        x = r["PR-AUC 2.5%"] - 0.006 if side < 0 else r["PR-AUC 97.5%"] + 0.006
-        a.text(x, i, f"{r['PR-AUC']:.3f}", va="center", ha="right" if side < 0 else "left", fontsize=7.4, color=INK)
-    base = n["scalar"]["test_churners"] / n["scalar"]["test_users"]
-    rule = n["tables"]["rule"][0]["PR-AUC"]
-    a.axvline(base, color=MUTED, ls="--", lw=1)
-    a.text(base + 0.003, 9.4, "chance", fontsize=7.2, color=MUTED)
-    a.axvline(rule, color=INK, ls="--", lw=1)
-    a.text(rule - 0.003, 0.2, "rule: auto-\nrenewal off", fontsize=7.2, color=INK, ha="right")
-    a.set_yticks(range(10), [short(r["row"]) for r in boot])
-    a.set_xlim(0.08, 0.31)
-    a.set_ylim(-0.6, 9.9)
-    label(a, "PR-AUC on churn, 95% interval")
-    style(a, "Match with churn")
-    free = {r["row"]: i for i, r in enumerate(n["tables"]["decision"], 1)}
-    churn = {r["row"]: 10 - i for i, r in enumerate(boot)}
-    for m in free:
-        c = mark.get(m, GREY)
-        b.plot([0, 1], [free[m], churn[m]], color=c, lw=2.2 if m in mark else 1.1, marker="o", ms=4)
-        ink = INK if m in mark else MUTED
-        b.text(-0.05, free[m], short(m), ha="right", va="center", fontsize=7.2, color=ink)
-        b.text(1.05, churn[m], short(m), ha="left", va="center", fontsize=7.2, color=ink)
-    b.set_xlim(-0.75, 1.75)
-    b.set_ylim(10.5, 0.4)
-    b.set_xticks([0, 1], ["label-free\nranking", "churn\nranking"])
-    b.set_yticks([])
-    style(b, "Two questions, two rankings", None)
-    return fig
-
-
 def churn_groups(n: Numbers) -> Figure:
     """Churn rate by number of votes, by kind of anomaly, and by selected signs."""
     fig, axes = plt.subplots(1, 3, figsize=(7.1, 2.55), width_ratios=(1.25, 1, 1))
@@ -316,57 +244,6 @@ def churn_groups(n: Numbers) -> Figure:
     style(axes[0], "Churn by votes", "y")
     style(axes[1], "By kind", None)
     style(axes[2], "Flagged users with …", None)
-    return fig
-
-
-def signal(n: Numbers) -> Figure:
-    """Where the churn signal sits: single features and feature groups."""
-    names = {
-        "last_auto_renew": ("auto-renewal", ORANGE),
-        "n_transactions": ("number of transactions", ORANGE),
-        "last_plan_days": ("length of last plan", ORANGE),
-        "days_active": ("active days", BLUE),
-        "max_daily_plays": ("most songs in a day", BLUE),
-        "skip_ratio": ("skip ratio", BLUE),
-    }
-    t, g = rows(n, "single"), rows(n, "groups")
-    fig, (a, b) = plt.subplots(1, 2, figsize=(6.6, 1.75))
-    for i, (k, (_, c)) in enumerate(names.items()):
-        v = t[k]["single-feature ROC-AUC"]
-        a.barh(i, v - 0.5, left=0.5, color=c, height=0.62)
-        a.text(v + 0.006, i, f"{v:.2f}", va="center", fontsize=7.4, color=INK)
-    a.set_yticks(range(len(names)), [v[0] for v in names.values()])
-    a.set_xlim(0.5, 0.84)
-    order = ["payment", "all features", "profile", "listening"]
-    for i, k in enumerate(order):
-        v = g[k]["ROC-AUC"]
-        b.barh(i, max(v - 0.5, 0.0015), left=0.5, color=[ORANGE, INK, GREY, BLUE][i], height=0.62)
-        b.text(max(v, 0.5) + 0.006, i, f"{v:.2f}", va="center", fontsize=7.4, color=INK)
-    b.set_yticks(range(4), order)
-    b.set_xlim(0.5, 0.84)
-    for ax, title in ((a, "One feature: ROC-AUC (0.5 = chance)"), (b, "Isolation Forest per group: ROC-AUC")):
-        ax.invert_yaxis()
-        ax.set_xticks([])
-        ax.axvline(0.5, color=MUTED, lw=1)
-        style(ax, title, None)
-    return fig
-
-
-def leak(n: Numbers) -> Figure:
-    """PR-AUC on churn with and without the March data that contained the outcome."""
-    t = sorted(n["tables"]["leaky"], key=lambda r: r["leaky PR-AUC"])
-    fig, ax = plt.subplots(figsize=(6.4, 2.6))
-    for i, r in enumerate(t):
-        x, y = r["leak-free PR-AUC"], r["leaky PR-AUC"]
-        ax.plot([x, y], [i, i], color=GREY, lw=2, zorder=1)
-        ax.scatter(x, i, s=38, color=BLUE, zorder=2, label="without the leak (this report)" if i == 0 else None)
-        ax.scatter(y, i, s=38, color=ORANGE, zorder=2, label="with the leak" if i == 0 else None)
-        ax.text(y + 0.009, i, f"+{y - x:.2f}", va="center", fontsize=7.4, color=MUTED)
-    ax.set_yticks(range(len(t)), [short(r["row"]) for r in t])
-    ax.set_xlim(0.1, 0.57)
-    label(ax, "PR-AUC on churn")
-    style(ax, "The leak would have flattered every method")
-    ax.legend(fontsize=7.6, frameon=False, loc="lower right")
     return fig
 
 
@@ -435,6 +312,40 @@ def robust(r: Numbers) -> Figure:
     return fig
 
 
+def example(r: Numbers, group: int = 1, shown: int = 7) -> Figure:
+    """Why one user is flagged: the parts of the PCA score that come from each feature."""
+    names = {
+        "last_plan_days": "length of the last plan",
+        "n_transactions": "number of transactions",
+        "city": "city",
+        "registered_via": "registration channel",
+        "gender": "gender",
+        "last_auto_renew": "auto-renewal",
+        "tenure_days": "days since registration",
+    }
+    user, limits = r["pca"]["kinds"]["groups"][group]["example"], r["pca"]["limits"]["5"]
+    parts = sorted(user["contributions"].items(), key=lambda x: -x[1])
+    bars = [(names[k], v) for k, v in parts[:shown]]
+    bars.append((f"the other {len(parts) - shown} features", sum(v for _, v in parts[shown:])))
+    fig, ax = plt.subplots(figsize=(4.3, 2.3))
+    left = 0.0
+    for i, (_, v) in enumerate(bars):  # a waterfall: every bar starts where the one above it ends
+        ax.barh(i, v, left=left, height=0.68, color=ORANGE if i < 2 else GREY)
+        box = {"facecolor": "white", "lw": 0, "pad": 0.8}  # keeps the dotted lines away from the number
+        ax.text(left + v + 0.08, i, f"+{v:.1f}", va="center", fontsize=7.4, color=INK, bbox=box)
+        left += v
+    for x, text in ((limits["median score"], "typical user"), (limits["alarm limit"], "alarm limit")):
+        ax.axvline(x, color=MUTED, lw=0.9, ls=":", zorder=0)
+        ax.text(x, -0.75, text, ha="center", fontsize=7.2, color=MUTED)
+    ax.set_yticks(range(len(bars)), [name for name, _ in bars])
+    ax.set_ylim(len(bars) - 0.5, -0.6)
+    ax.set_xlim(0, left + 0.6)
+    ax.spines[:].set_visible(False)
+    ax.tick_params(length=0, labelsize=7.6, labelcolor=INK)
+    label(ax, f"PCA score, adding up to {left:.1f}")
+    return fig
+
+
 GRAPHS: dict[str, Callable[[Numbers], Figure]] = {
     "report_settings": settings,
     "report_removal": removal,
@@ -442,11 +353,7 @@ GRAPHS: dict[str, Callable[[Numbers], Figure]] = {
     "report_stability": stability,
     "report_votes": agreement,
     "report_decision": decision,
-    "report_signs": signs,
-    "report_two_questions": two_questions,
     "report_churn_groups": churn_groups,
-    "report_signal": signal,
-    "report_leak": leak,
     "report_confusion": confusion,
 }
 
@@ -495,7 +402,10 @@ def main(folder: Path = ROOT / "figures") -> None:
     numbers = json.loads((ROOT / "report" / "numbers.json").read_text(encoding="utf-8"))
     plt.rcParams.update({"font.family": "DejaVu Sans", "svg.hashsalt": "kkbox", "svg.fonttype": "path"})
     later = json.loads((ROOT / "report" / "robust.json").read_text(encoding="utf-8"))
-    figures = {name: draw(numbers) for name, draw in GRAPHS.items()} | {"report_robust": robust(later)}
+    figures = {name: draw(numbers) for name, draw in GRAPHS.items()} | {
+        "report_robust": robust(later),
+        "report_example": example(later),
+    }
     for name, fig in figures.items():
         fig.tight_layout(pad=0.4, w_pad=1.4, h_pad=1.2)
         fig.savefig(folder / f"{name}.svg", metadata={"Date": None}, bbox_inches="tight", pad_inches=0.03)

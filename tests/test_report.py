@@ -224,6 +224,34 @@ def test_robustness_of_the_decision():
     assert [g["days_active"] for g in r["lof kinds"]] == [11, 3, 3, 1] and skip[2] > 0.5 and skip[3] == 1
 
 
+def test_whom_pca_flags():
+    """The statements about PCA's list among the well-observed users, and about the example."""
+    pca = robustness.build(REPORT.parent / "notebooks" / "robustness")["pca"]
+    payers, plans, heavy, skippers = groups = pca["kinds"]["groups"]
+    flagged = pca["limits"]["5"]
+    others = flagged["median, others"]
+    assert sum(g["users"] for g in groups) == flagged["users"]
+    assert (payers["users"] + plans["users"]) / flagged["users"] == pytest.approx(2 / 3, abs=0.01)
+    for g in (payers, plans):  # their listening is ordinary
+        assert 0.8 < g["median"]["mean_daily_secs"] / others["mean_daily_secs"] < 1.2
+        assert g["median"]["skip_ratio"] == pytest.approx(others["skip_ratio"], abs=0.01)
+    assert plans["median"]["last_plan_days"] == 410 and plans["signs"]["auto-renew off"] > 0.95
+    assert heavy["median"]["mean_daily_secs"] > 5 * others["mean_daily_secs"] and skippers["median"]["skip_ratio"] > 0.5
+    assert skippers["median"]["days_active"] >= 10
+    assert plans["churn 95%"][0] > max(g["churn 95%"][1] for g in (payers, heavy, skippers))
+    parts = [sorted(g["example"]["contributions"], key=g["example"]["contributions"].get)[::-1] for g in groups]
+    assert parts[0][0] == parts[3][0] == "city" and parts[2][0] == "n_heavy_days"
+    assert parts[1][:2] == ["last_plan_days", "n_transactions"]
+    example = plans["example"]
+    assert sum(example["contributions"].values()) == pytest.approx(example["score"], rel=1e-4)
+    assert example["contributions"]["last_plan_days"] > flagged["median score"]
+    assert example["values"]["n_transactions"] == 1 and example["values"]["last_auto_renew"] == 0
+    share = pca["share of the score, flagged"]
+    assert sum(share[k] for k in ("city", "age", "registered_via", "gender", "tenure_days")) == pytest.approx(
+        1 / 3, abs=0.01
+    )
+
+
 def test_no_placeholder_is_left():
     root = REPORT.parent
     for path in ("report/report.typ", "notebooks/anomaly_detection.ipynb"):
