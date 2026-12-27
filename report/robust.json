@@ -4,7 +4,10 @@
   "all": 49
  },
  "active test users": {
-  "5": 20148
+  "3": 23827,
+  "5": 20148,
+  "7": 17201,
+  "10": 13599
  },
  "choices": {
   "rate 0.01": {
@@ -170,6 +173,24 @@
     "Isolation Forest": 7.666666666666667
    }
   },
+  "active3": {
+   "first": [
+    "PCA (SPE + T²)"
+   ],
+   "LOF place": 5,
+   "mean rank": {
+    "PCA (SPE + T²)": 1.3333333333333333,
+    "kNN distance": 3.6666666666666665,
+    "GMM": 4.0,
+    "Autoencoder": 4.333333333333333,
+    "LOF": 4.666666666666667,
+    "One-Class SVM": 5.666666666666667,
+    "Robust z-score (MAD)": 7.0,
+    "DBSCAN": 7.333333333333333,
+    "Isolation Forest": 8.333333333333334,
+    "Deep SVDD": 8.666666666666666
+   }
+  },
   "active5": {
    "first": [
     "PCA (SPE + T²)"
@@ -186,6 +207,42 @@
     "DBSCAN": 7.333333333333333,
     "Robust z-score (MAD)": 8.0,
     "Isolation Forest": 8.333333333333334
+   }
+  },
+  "active7": {
+   "first": [
+    "PCA (SPE + T²)"
+   ],
+   "LOF place": 2,
+   "mean rank": {
+    "PCA (SPE + T²)": 1.6666666666666667,
+    "LOF": 3.3333333333333335,
+    "kNN distance": 4.0,
+    "GMM": 4.666666666666667,
+    "Autoencoder": 5.333333333333333,
+    "One-Class SVM": 6.166666666666667,
+    "Deep SVDD": 6.333333333333333,
+    "DBSCAN": 7.333333333333333,
+    "Isolation Forest": 8.0,
+    "Robust z-score (MAD)": 8.166666666666666
+   }
+  },
+  "active10": {
+   "first": [
+    "PCA (SPE + T²)"
+   ],
+   "LOF place": 2,
+   "mean rank": {
+    "PCA (SPE + T²)": 1.6666666666666667,
+    "LOF": 3.3333333333333335,
+    "kNN distance": 4.0,
+    "Autoencoder": 5.0,
+    "GMM": 5.333333333333333,
+    "Deep SVDD": 6.0,
+    "One-Class SVM": 6.333333333333333,
+    "DBSCAN": 7.333333333333333,
+    "Robust z-score (MAD)": 8.0,
+    "Isolation Forest": 8.0
    }
   }
  },

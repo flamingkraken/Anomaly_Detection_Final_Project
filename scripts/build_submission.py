@@ -21,7 +21,7 @@ NOTEBOOK = ROOT / "notebooks" / "anomaly_detection.ipynb"
 # What the README's install and test-data steps need (requirements.txt installs the project from pyproject.toml).
 EXTRA = ("README.md", "requirements.txt", "pyproject.toml", "scripts/download_data.py", "scripts/make_sample_data.py")
 # The second notebook is committed with its outputs, because it needs only the stored results next to it.
-RUNS = ("baseline", "behaviour", "active5", "pca_list")
+RUNS = ("baseline", "behaviour", "active3", "active5", "active7", "active10", "pca_list")
 ROBUSTNESS = ("notebooks/robustness.ipynb",)
 ROBUSTNESS += tuple(f"kaggle/robustness/{script}.py" for script in ("run_robustness", "run_pca_list"))
 ROBUSTNESS += tuple(f"notebooks/robustness/{run}.json" for run in RUNS)

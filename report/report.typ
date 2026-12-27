@@ -384,7 +384,7 @@ This is the *base-rate fallacy* @axelsson. A short list, agreement between metho
 
 == How robust is the decision? <sec-robust>
 
-The decision rests on choices that could have been made differently. After the final run we therefore repeated it on Kaggle, changing one choice at a time and keeping all settings as chosen (@fig-robust). The runs use other random halves, and the networks are trained again, so the mean ranks move a little. *Deep SVDD moves a lot:* with the same settings it catches #pc(R.svdd.power) of the planted anomalies instead of #pc(power("svdd")), place #R.svdd.at("power place") instead of second. Its power is as unreliable as its list. These runs change nothing above\; they show how far the result carries.
+The decision rests on choices that could have been made differently. After the final run we therefore repeated it on Kaggle, changing one choice at a time and keeping all settings as chosen (@fig-robust). The networks are trained again and the random halves differ, so the mean ranks move a little. *Deep SVDD moves a lot:* with the same settings it catches #pc(R.svdd.power) of the planted anomalies instead of #pc(power("svdd")), place #R.svdd.at("power place") instead of second. Its power is as unreliable as its list. These runs change nothing above\; they show how far the result carries.
 
 #figure(kind: image, graph("report_robust"), caption: [The decision repeated with other choices. Left: LOF at other values of $k$, against the best of the other nine methods. Right: mean ranks of all ten methods. Above the dotted line LOF stays first; below it, it does not.]) <fig-robust>
 
@@ -394,7 +394,7 @@ The decision rests on choices that could have been made differently. After the f
 *What does change it:*
 - *A neighbourhood that is too small or too large.* Below $k$ = 800 kNN distance wins, at 800 the two are level, and at 6,400 LOF falls far behind. It wins at 1,600 and 3,200, that is 5–11% of the fitted users.
 - *A Mahalanobis-type distance:* the Euclidean distance on the whitened principal components that keep 90% of the variance, which removes the correlations between the inputs. If both LOF and kNN distance use it, LOF drops to place #R.choices.mahalanobis.at("LOF place"), closely behind the GMM, the One-Class SVM and PCA. If only LOF uses it, LOF is #(("fifth", "sixth").at(R.choices.at("mahalanobis, LOF only").at("LOF place") - 5)) and kNN distance first. (With Manhattan, LOF stays first either way.) Who is flagged depends on the distance too: LOF's Euclidean list overlaps with its Mahalanobis list by only #f(R.at("overlap with LOF").mahalanobis), and with its Manhattan list by #f(R.at("overlap with LOF").manhattan).
-- *Leaving out users with fewer than five active days.* Among the remaining #int(R.at("active test users").at("5")) test users *PCA is clearly first* (mean rank #rk("active5", "pca"), LOF #rk("active5", "lof")). Here the detectors were also _fitted_ on such users only, so the advantage is that of PCA trained on well-observed users. We chose the limit of five days after the final run and tried no other.
+- *Leaving out the barely observed users.* If only users with at least five active days are kept (#int(R.at("active test users").at("5")) test users), *PCA is clearly first* (mean rank #rk("active5", "pca"), LOF #rk("active5", "lof")). The limit itself hardly matters: with 3, 7 or 10 days PCA is first as well (#rk("active3", "pca"), #rk("active7", "pca") and #rk("active10", "pca")\; LOF #rk("active3", "lof"), #rk("active7", "lof") and #rk("active10", "lof")). So removing the #pc(1 - R.at("active test users").at("3") / S.test_users) of users with one or two active days is enough. On the users they share, PCA's lists for 3 and for 10 days still overlap by #f(R.pca.overlap.at("3-10")). The detectors were also _fitted_ on such users only, so the advantage is that of PCA trained on well-observed users.
 
 #let few(m) = pc(R.groups.at(m).at("0.05").at("under 5 active days"))
 *Why does the last change matter so much? We do not know.* Barely observed users alone do not explain it: #few("LOF") of LOF's flagged users have fewer than five active days, but so have #few(methods.pca) of PCA's.
@@ -565,7 +565,7 @@ On the log-log axes of @fig-scale a slope $b$ means that time grows as $n^b$. LO
 
 == Trade-offs
 
-No method and no measure was best at everything. @tab-tradeoffs lists the trade-offs we met and what we chose.
+No method and no measure was best at everything (@tab-tradeoffs).
 
 #let p1(m) = main(m, "precision@1%")
 #let r1(m) = p1(m) * calc.floor(0.01 * S.test_users + 1) / S.test_churners
@@ -612,7 +612,7 @@ No method and no measure was best at everything. @tab-tradeoffs lists the trade-
 
 - *There is no true list of anomalies.* The three tests are indirect evidence, and each has a bias (@sec-trust).
 - *We knew the earlier churn results* when we wrote the rules, on the same users. The rules are standard or shared by several methods, but they were not written blind.
-- *LOF's first place has conditions.* It depends on where our search for $k$ ended (@sec-decision), on the Euclidean or Manhattan distance, and on having barely observed users in the data (@sec-robust). We found this after the final run. A better rule for $k$ would also check the power on planted anomalies, and a better design would analyse barely observed users separately from the start.
+- *LOF's first place has conditions.* It depends on where our search for $k$ ended (@sec-decision), on the Euclidean or Manhattan distance, and on having barely observed users in the data (@sec-robust). We found this after the final run, and the limit of five active days was set then, too. A better rule for $k$ would also check the power on planted anomalies, and a better design would analyse barely observed users separately from the start.
 - *A short window.* Listening is observed for a median of #f(S.observed_days, d: 0) days in one month; seasonal effects and slow changes are invisible.
 - *Subsamples.* kNN, LOF, DBSCAN, the GMM and the One-Class SVM are fitted on part of the training users.
 
@@ -622,8 +622,8 @@ Unusual subscribers can be found, described in plain words and checked without a
 What we would keep for the next project is the procedure: fix the rules first, judge the detectors by several tests with different weaknesses, and then change the main choices one at a time to see whether the answer survives. We did not vary all of them, for example the two clusters of the removal test or the planted kinds.
 
 #heading(numbering: none)[References]
-#set text(size: 8.4pt)
-#set par(leading: 0.45em, spacing: 0.55em)
+#set text(size: 8pt)
+#set par(leading: 0.42em, spacing: 0.5em)
 #bibliography("references.yml", title: none, style: "ieee")
 #set text(size: 10.4pt)
 #set par(leading: 0.6em, spacing: 0.85em)

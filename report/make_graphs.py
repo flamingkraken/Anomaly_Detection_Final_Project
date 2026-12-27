@@ -271,7 +271,7 @@ def confusion(n: Numbers) -> Figure:
 
 def robust(r: Numbers) -> Figure:
     """The decision after one choice is changed: LOF's k (left) and everything else (right)."""
-    fig, (a, b) = plt.subplots(1, 2, figsize=(7.1, 2.9), width_ratios=(1, 1.25))
+    fig, (a, b) = plt.subplots(1, 2, figsize=(7.1, 3.1), width_ratios=(1, 1.25))
     t = r["lof"]
     a.plot(range(len(t)), [x["best other"] for x in t], color=GREY, lw=2, marker="o", ms=4, label="best other method")
     a.plot(range(len(t)), [x["mean rank"] for x in t], color=BLUE, lw=2.2, marker="o", ms=4.5, label="LOF")
@@ -290,7 +290,7 @@ def robust(r: Numbers) -> Figure:
         "manhattan": "Manhattan distance",
         "behaviour": "no profile inputs",
         "mahalanobis": "Mahalanobis distance",
-        "active5": "only users with\n5+ active days",
+        **{f"active{limit}": f"{limit}+ active days only" for limit in (3, 5, 7, 10)},
     }
     mark = {"LOF": BLUE, "PCA (SPE + T²)": ORANGE}
     for i, k in enumerate(names):

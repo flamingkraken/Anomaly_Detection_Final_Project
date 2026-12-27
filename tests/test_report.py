@@ -211,7 +211,10 @@ def test_robustness_of_the_decision():
     }
     first = c["mahalanobis"]["mean rank"]
     assert sorted(first, key=first.get)[:4] == ["GMM", "One-Class SVM", PCA, "LOF"]
-    assert c["active5"]["first"] == [PCA] and c["active5"]["LOF place"] == 3
+    for limit, place in ((3, 5), (5, 3), (7, 2), (10, 2)):
+        d = c[f"active{limit}"]
+        assert d["first"] == [PCA] and d["LOF place"] == place
+        assert min(v for m, v in d["mean rank"].items() if m != PCA) > d["mean rank"][PCA] + 1.5  # "clearly"
     assert c["mahalanobis, LOF only"]["first"] == ["kNN distance"] and c["mahalanobis, LOF only"]["LOF place"] == 6
     assert c["manhattan, LOF only"]["first"] == ["LOF"] and r["svdd"]["power place"] == 8
     once, few = ({m: g["0.05"][k] for m, g in r["groups"].items()} for k in ("one active day", "under 5 active days"))
