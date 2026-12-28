@@ -1,7 +1,7 @@
 # CLAUDE.md: Anomaly Detection Final Project (KKBox)
 
 Course project for *Statistical Monitoring & Anomaly Detection* (TAU, 2026–27). Team: Inbar (`InbarKedem`),
-Oz (`flamingkraken`, repo owner) and Eylon (`EylonCh`). Due **18.1.2027 23:59**; 10% of the grade, up to +5% bonus.
+Ohz (`flamingkraken`, repo owner) and Eylon (`EylonCh`). Due **18.1.2027 23:59**; 10% of the grade, up to +5% bonus.
 The course guidelines are summarised in `PLAN.md`; read it first and **do only the part the user names**.
 
 ## Rules
