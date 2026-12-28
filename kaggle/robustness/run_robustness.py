@@ -238,7 +238,7 @@ def main() -> None:
             ("LOF", "LOF", 0.05),
             ("kNN distance", "kNN distance", 0.05),
             ("GMM", "GMM", 0.05),
-            # In the stored runs (76f74eb) both had the key "consensus", so those files hold only the top 1%.
+            # In the stored runs both had the key "consensus", so those files hold only the top 1%.
             ("consensus top 5%", "consensus", 0.05),
             ("consensus", "consensus", 0.01),
         )

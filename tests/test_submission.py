@@ -67,3 +67,9 @@ def test_robustness_notebook_is_executed_and_clean():
     for path in bs.ROBUSTNESS[1:]:
         text += (bs.ROOT / path).read_text(encoding="utf-8")
     assert "msno" not in text
+
+
+def test_the_zip_gets_only_the_rules_of_the_plan():
+    out = bs.rules((PATH.parents[1] / "PLAN.md").read_text(encoding="utf-8"))
+    assert "stability rule" in out and "**Winner:**" in out
+    assert not any(word in out for word in ("commit", "PR #", "Zoom", "run `", "Workflow"))
