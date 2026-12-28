@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
-import run_robustness as R  # noqa: E402  (also puts the repository on the path)
+import run_robustness as R  # noqa: E402  (also puts the project on the path)
 
 from src import detectors as D  # noqa: E402
 from src import features as F  # noqa: E402

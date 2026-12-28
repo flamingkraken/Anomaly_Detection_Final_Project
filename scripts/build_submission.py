@@ -24,8 +24,19 @@ EXTRA = ("README.md", "requirements.txt", "pyproject.toml", "scripts/download_da
 RUNS = ("baseline", "behaviour", "active3", "active5", "active7", "active10", "pca_list")
 ROBUSTNESS = ("notebooks/robustness.ipynb",)
 ROBUSTNESS += tuple(f"kaggle/robustness/{script}.py" for script in ("run_robustness", "run_pca_list"))
+ROBUSTNESS += ("kaggle/lof_check/run_lof_check.py",)
 ROBUSTNESS += tuple(f"notebooks/robustness/{run}.json" for run in RUNS)
 USER_ID = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{43}=(?![A-Za-z0-9+/=])")  # KKBox user IDs are base64 SHA-256
+
+
+def rules(plan: str) -> str:
+    """The rules fixed before the final run: that section of ``PLAN.md``, without our work plan and later results."""
+    start = plan.index("## Rebuild: unsupervised first")
+    return (
+        "# Rules fixed before the final run\n\n"
+        + plan[start : plan.index("**Result (Kaggle run", start)].strip()
+        + "\n"
+    )
 
 
 def with_outputs(source: dict[str, Any], executed: dict[str, Any]) -> dict[str, Any]:
@@ -63,6 +74,7 @@ def main(run_dir: str, target: str) -> None:
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
         z.write(ROOT / "report" / "report.pdf", "report.pdf")
         z.writestr("notebooks/anomaly_detection.ipynb", notebook)
+        z.writestr("PLAN.md", rules((ROOT / "PLAN.md").read_text(encoding="utf-8")))
         for path in [*sorted((ROOT / "src").glob("*.py")), *(ROOT / f for f in EXTRA + ROBUSTNESS)]:
             z.write(path, str(path.relative_to(ROOT)))
         print("\n".join(z.namelist()))

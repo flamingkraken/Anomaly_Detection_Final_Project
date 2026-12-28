@@ -184,7 +184,7 @@ The course distinguishes three ways to judge a clustering. We use the same three
 *The stability rule.* Some methods come with their own label-free criterion, such as BIC. For the others we ask: _would another sample of users have led to the same verdict?_ We fit the method on two separate halves of the training users and let both models flag the top 5% of the same 10,000 validation users.
 The overlap of the two lists, $abs(A inter B) \/ abs(A union B)$ (Jaccard), averaged over repeated splits, is the *stability*; two random lists would score about 0.03. Maximising it alone would always favour the smoothest model, which reacts to nothing. So we order the settings from most local (or cheapest) to most global, and take the *first within 0.05 of the best*.
 
-*What we knew beforehand.* Earlier versions of this project were tuned on churn, and we had seen those results. To keep that knowledge out, all rules were written down and published in our repository before the final run, and no rule or setting was changed after it.
+*What we knew beforehand.* Earlier versions of this project were tuned on churn, and we had seen those results. To keep that knowledge out, all rules were written down before the final run, and no rule or setting was changed after it.
 One trace of it remained. The churn-tuned version had searched LOF's $k$ up to 6,400, and churn had preferred 1,600. The new search stopped at 1,600, and we noticed only afterwards that this matters. @sec-decision shows by how much.
 
 = Methods <sec-methods>
@@ -659,8 +659,10 @@ What we would keep for the next project is the procedure: fix the rules first, j
 #set heading(numbering: "A.1", supplement: [Appendix])
 = Reproducibility
 
-The code is in the accompanying notebook, `anomaly_detection.ipynb`, and in the Python package `src/`, at #link("https://github.com/flamingkraken/Anomaly_Detection_Final_Project"). All results come from one run of the whole notebook on Kaggle (commit #raw(S.run), seed 42) on the
-original competition data. The rules were committed earlier the same day, before that run (`PLAN.md`, commit `77fff3e`). The figures are images of that run, some of them cropped, or are drawn from its result tables; the numbers in the text and tables are read by a script from its outputs. The exceptions are the churn-tuned PR-AUC quoted in @tab-attempts (an earlier run, commit #raw(N.earlier.run)), the check of larger $k$ in @sec-decision (a later run, `kaggle/lof_check` in the repository), @fig-robust, @tab-pcakinds, @fig-example and the numbers quoted with them (later runs of `kaggle/robustness`, commits `76f74eb` and `f892d87`, read in `robustness.ipynb`) and the churn rate of the discarded database sample.
+The code is in the accompanying notebook, `anomaly_detection.ipynb`, and in the Python package `src/`, both submitted with this report. All results come from one run of the whole notebook on Kaggle (seed 42) on the
+original competition data. The rules were written down earlier the same day, before that run (`PLAN.md`). The figures are images of that run, some of them cropped, or are drawn from its result tables; the numbers in the text and tables are read by a script from its outputs.
+
+Some numbers come from other runs: the churn-tuned PR-AUC in @tab-attempts (an earlier run), the check of larger $k$ in @sec-decision (a later run, `kaggle/lof_check`), @fig-robust, @tab-pcakinds, @fig-example and the numbers quoted with them (later runs, read in `robustness.ipynb`), and the churn rate of the discarded database sample.
 In line with the competition rules, neither the data nor any user ID is included.
 
 *Random seeds.* The Isolation Forest, the GMM and both networks depend on the seed; their final models average three. The networks run on one thread in double precision, but can still differ slightly between processors.

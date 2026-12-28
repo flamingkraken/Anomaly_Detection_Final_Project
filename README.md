@@ -8,10 +8,10 @@ secondary check at the end.
 
 Data: [WSDM — KKBox's Churn Prediction Challenge](https://www.kaggle.com/c/kkbox-churn-prediction-challenge), v2 files.
 
-## Repository layout
+## Project layout
 The submitted ZIP holds the report (`report.pdf`), the two executed notebooks with the stored robustness results, `src/`,
-the data scripts, the scripts of the robustness runs and the setup files. Everything else below is only in the
-[repository](https://github.com/flamingkraken/Anomaly_Detection_Final_Project).
+the data scripts, the scripts of the later checks, the rules that were fixed before the final run (`PLAN.md`) and the setup
+files. Everything else below belongs to the full project folder and is not in the ZIP.
 
 ```
 notebooks/anomaly_detection.ipynb   main notebook (all tasks, in report order)
@@ -29,11 +29,12 @@ src/evaluation.py                   shared metrics and plots (ROC/PR, precision@
 notebooks/robustness.ipynb          the decision repeated with other choices, and the users PCA flags among the
                                     well-observed ones and why; read from notebooks/robustness/*.json
 kaggle/robustness/                  Kaggle kernel of those robustness runs
+kaggle/lof_check/                   Kaggle kernel of the check of larger k for LOF
 kaggle/unsupervised/                Kaggle kernel that runs the notebook on the real data (data never leaves Kaggle)
 tests/                              pytest suite on synthetic data (`pytest`, `pytest -m slow` runs the notebook)
 scripts/download_data.py            downloads + extracts the v2 files from Kaggle into data/raw/
 scripts/make_sample_data.py         small SYNTHETIC dataset with the same columns, for testing only
-data/                               not in git (too large): raw/, processed/, sample/
+data/                               not included (too large): raw/, processed/, sample/
 figures/                            saved plots for the report
 report/                             final report: `report.pdf`, its Typst source, and the scripts that build it
 ```
@@ -45,14 +46,14 @@ pip install -r requirements.txt      # = pip install -e ".[methods,data,report,d
 ```
 
 ## Getting the data
-The data is **not** in the repo (the files are several GB, and the competition rules forbid sharing it).
+The data is **not** included (the files are several GB, and the competition rules forbid sharing it).
 
 **Main route: run on Kaggle (nothing is downloaded).** The real-data results come from Kaggle kernels in `kaggle/`,
-which attach the competition data (`competition_sources`), clone this repository at a fixed branch and execute the
+which attach the competition data (`competition_sources`), fetch a fixed version of this code and execute the
 notebook there. Only aggregate tables, figures and the executed notebook are written as outputs.
 
 1. On Kaggle, open the [competition rules](https://www.kaggle.com/c/kkbox-churn-prediction-challenge/rules) and accept them.
-2. Kaggle → Settings → API → create a token (`KAGGLE_API_TOKEN` environment variable or `kaggle.json`; never commit it).
+2. Kaggle → Settings → API → create a token (`KAGGLE_API_TOKEN` environment variable or `kaggle.json`; keep it private).
 3. `kaggle kernels push -p kaggle/unsupervised` (change the `id` in `kernel-metadata.json` to your user name first), wait
    for it to finish (two to three hours on a Kaggle CPU), then download its output. The kernel executes the **whole**
    notebook and writes the executed notebook, the figures and `numbers.json` (every result table, full precision).
@@ -67,7 +68,7 @@ needed for the leak-free feature window) and `members_v3.csv` into `data/raw/`.
 
 **Data-use terms.** The competition rules (Section 7) allow use for academic research and education, but the data
 must not be shared with anyone who hasn't accepted the rules. So: each partner downloads it with their own Kaggle
-account, the data never goes into git (see `.gitignore`), it is not attached to the submission, and the notebook shows
+account, the data is never stored with the code, it is not attached to the submission, and the notebook shows
 only aggregated results and derived features, never raw records or user IDs (`msno`).
 
 To try the pipeline without the real data: `python scripts/make_sample_data.py`, then run the notebook with
@@ -78,7 +79,7 @@ Open `notebooks/anomaly_detection.ipynb` and run all cells. The environment vari
 `data/raw`) and `KKBOX_SAMPLE_USERS` (default 200,000 train users; `0` = all) control the input. The per-user feature table is cached in `data/processed/` after the first run.
 
 ## Evaluation protocol
-Labels choose nothing. The rules are in `PLAN.md` and were committed before the final run:
+Labels choose nothing. The rules are in `PLAN.md` and were fixed before the final run:
 * **relative** (which setting): one label-free rule per method, such as BIC or stability on two halves of the data;
 * **internal** (which method): removal test, detection power on planted anomalies (OC curves), stability; best mean rank;
 * **external** (does it match outside knowledge): churn, once, at the end.
@@ -98,5 +99,5 @@ python report/build_report.py                                    # report.typ ->
 ```
 
 ## Status
-Final run: `a09b21f`; robustness runs: `76f74eb` and `f892d87`. The report is `report/report.pdf`. `python scripts/build_submission.py <run folder> <output.zip>`
+The report is `report/report.pdf`. `python scripts/build_submission.py <run folder> <output.zip>`
 builds the ZIP to submit.

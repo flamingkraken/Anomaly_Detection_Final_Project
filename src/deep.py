@@ -5,7 +5,7 @@ early stopping (an unlabelled reconstruction / distance loss), so the validation
 by the grid search, exactly as for the other methods.
 
 Reproducibility: training runs on the CPU with fixed seeds, on ONE thread and in float64. In float32, rounding
-differences (from thread scheduling and between CPU types) grew during training: two Kaggle runs of the same commit gave
+differences (from thread scheduling and between CPU types) grew during training: two Kaggle runs of the same code gave
 Deep SVDD validation PR-AUC 0.224 and 0.240 and chose different representation sizes. Deep SVDD is also sensitive to
 the seed itself, so its grid search averages over several seeds (``detectors.grid_search(..., seeds=...)``).
 """
